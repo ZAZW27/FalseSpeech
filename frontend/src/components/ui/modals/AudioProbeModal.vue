@@ -4,7 +4,7 @@ import BaseModal from '@/components/ui/modals/BaseModal.vue'
 import BaseButton from '@/components/ui/buttons/BaseButton.vue'
 
 const PROBE_AUDIO_URL = '/audio/probe-chime.wav'
-const PROBE_MS = 900
+const PROBE_MS = 700
 const ACTIVE_PEAK_THRESHOLD = 4
 
 const props = defineProps({
@@ -22,11 +22,12 @@ const scanDone = ref(false)
 const selectedDriverId = ref('')
 const isPlayingTone = ref(false)
 let cancelScan = false
-let probeAudio = null
-let fadeRaf = null
-let synthCtx = null
-let synthMasterGain = null
+let sharedCtx = null
+let toneGain = null
+let toneSource = null
 let synthOscs = []
+let cachedAudioBuffer = null
+let fadeTimer = null
 
 const isInternalDriver = (label) => {
   const s = String(label || '').toLowerCase()
@@ -42,121 +43,126 @@ const activeExternalRows = computed(() => rows.value.filter((r) => r.status === 
 const noInternalDetected = computed(() => scanDone.value && activeInternalRows.value.length === 0)
 const selectedRow = computed(() => rows.value.find((r) => r.deviceId === selectedDriverId.value) || null)
 
-const startSynthFallbackTone = () => {
-  try {
-    const Context = window.AudioContext || window.webkitAudioContext
-    if (!Context) return false
-    synthCtx = new Context()
-    if (synthCtx.state === 'suspended') synthCtx.resume().catch(() => {})
-    synthMasterGain = synthCtx.createGain()
-    synthMasterGain.gain.setValueAtTime(0.001, synthCtx.currentTime)
-    synthMasterGain.gain.exponentialRampToValueAtTime(0.18, synthCtx.currentTime + 0.18)
-    synthMasterGain.connect(synthCtx.destination)
-
-    // Warm C-major calming chime chord (C5, E5, G5)
-    synthOscs = [523.25, 659.25, 783.99].map((freq, idx) => {
-      const osc = synthCtx.createOscillator()
-      const g = synthCtx.createGain()
-      osc.type = 'sine'
-      osc.frequency.value = freq
-      g.gain.value = idx === 0 ? 0.5 : 0.25
-      osc.connect(g)
-      g.connect(synthMasterGain)
-      osc.start()
-      return osc
-    })
-    return true
-  } catch {
-    return false
+const getSharedAudioContext = () => {
+  const Context = window.AudioContext || window.webkitAudioContext
+  if (!Context) return null
+  if (!sharedCtx || sharedCtx.state === 'closed') {
+    sharedCtx = new Context()
   }
-}
-
-const stopSynthFallbackTone = (immediate = false) => {
-  const ctx = synthCtx
-  const master = synthMasterGain
-  const oscs = synthOscs
-  synthCtx = null
-  synthMasterGain = null
-  synthOscs = []
-  if (!ctx) return
-  try {
-    if (!immediate && master) {
-      const now = ctx.currentTime
-      master.gain.cancelScheduledValues(now)
-      master.gain.setValueAtTime(Math.max(0.001, master.gain.value), now)
-      master.gain.exponentialRampToValueAtTime(0.0001, now + 0.9)
-      setTimeout(() => {
-        oscs.forEach((o) => { try { o.stop() } catch {} })
-        ctx.close().catch(() => {})
-      }, 950)
-      return
-    }
-    oscs.forEach((o) => { try { o.stop() } catch {} })
-    ctx.close().catch(() => {})
-  } catch {}
+  if (sharedCtx.state === 'suspended') {
+    sharedCtx.resume().catch(() => {})
+  }
+  return sharedCtx
 }
 
 const startTestTone = async () => {
   stopTestTone(true)
+  const ctx = getSharedAudioContext()
+  if (!ctx) {
+    isPlayingTone.value = false
+    return
+  }
+
   try {
-    probeAudio = new Audio(PROBE_AUDIO_URL)
-    probeAudio.loop = true
-    probeAudio.volume = 0.55
-    await probeAudio.play()
+    toneGain = ctx.createGain()
+    toneGain.gain.setValueAtTime(0.001, ctx.currentTime)
+    toneGain.gain.exponentialRampToValueAtTime(0.55, ctx.currentTime + 0.15)
+    toneGain.connect(ctx.destination)
+
+    if (!cachedAudioBuffer) {
+      const res = await fetch(PROBE_AUDIO_URL)
+      if (!res.ok) throw new Error('chime fetch failed')
+      const arr = await res.arrayBuffer()
+      cachedAudioBuffer = await ctx.decodeAudioData(arr)
+    }
+
+    // Play strictly ONCE continuously through Web Audio API (no HTMLAudioElement re-trigger, no looping restart)
+    const src = ctx.createBufferSource()
+    src.buffer = cachedAudioBuffer
+    src.loop = false
+    src.connect(toneGain)
+    src.start(0)
+    toneSource = src
     isPlayingTone.value = true
   } catch {
-    probeAudio = null
-    // Fallback to Web Audio API synthesized chime if WAV playback is blocked or slow
-    isPlayingTone.value = startSynthFallbackTone()
+    // Seamless single continuous C-major calming chime chord fallback
+    try {
+      if (!toneGain) {
+        toneGain = ctx.createGain()
+        toneGain.connect(ctx.destination)
+      }
+      toneGain.gain.cancelScheduledValues(ctx.currentTime)
+      toneGain.gain.setValueAtTime(0.001, ctx.currentTime)
+      toneGain.gain.exponentialRampToValueAtTime(0.18, ctx.currentTime + 0.18)
+
+      synthOscs = [523.25, 659.25, 783.99].map((freq, idx) => {
+        const osc = ctx.createOscillator()
+        const g = ctx.createGain()
+        osc.type = 'sine'
+        osc.frequency.value = freq
+        g.gain.value = idx === 0 ? 0.5 : 0.25
+        osc.connect(g)
+        g.connect(toneGain)
+        osc.start()
+        return osc
+      })
+      isPlayingTone.value = true
+    } catch {
+      isPlayingTone.value = false
+    }
   }
 }
 
 const stopTestTone = (immediate = false) => {
-  if (fadeRaf) {
-    cancelAnimationFrame(fadeRaf)
-    fadeRaf = null
+  if (fadeTimer) {
+    clearTimeout(fadeTimer)
+    fadeTimer = null
   }
-  stopSynthFallbackTone(immediate)
-  const audio = probeAudio
-  probeAudio = null
+  const src = toneSource
+  const oscs = synthOscs
+  const gain = toneGain
+  const ctx = sharedCtx
+  toneSource = null
+  synthOscs = []
+  toneGain = null
   isPlayingTone.value = false
-  if (!audio) return
 
-  if (immediate || audio.paused || audio.volume <= 0.01) {
-    try {
-      audio.pause()
-      audio.currentTime = 0
-    } catch {}
+  if (!ctx || (!src && oscs.length === 0)) return
+
+  const cleanup = () => {
+    try { src?.stop() } catch {}
+    try { src?.disconnect() } catch {}
+    oscs.forEach((o) => {
+      try { o.stop() } catch {}
+      try { o.disconnect() } catch {}
+    })
+    try { gain?.disconnect() } catch {}
+  }
+
+  if (immediate || !gain) {
+    cleanup()
     return
   }
 
-  // Smooth exponential fade-out into silence (~950ms) so the chime dissolves softly into the void
-  const startVol = audio.volume
-  const fadeMs = 950
-  const started = performance.now()
-  const step = (now) => {
-    const progress = Math.min(1, (now - started) / fadeMs)
-    const eased = Math.pow(1 - progress, 2.2)
-    try {
-      audio.volume = Math.max(0, startVol * eased)
-    } catch {}
-    if (progress < 1) {
-      fadeRaf = requestAnimationFrame(step)
-    } else {
-      fadeRaf = null
-      try {
-        audio.pause()
-        audio.currentTime = 0
-      } catch {}
-    }
+  // Smooth exponential fade-out (~900ms) into silence at the end of the scan
+  try {
+    const now = ctx.currentTime
+    gain.gain.cancelScheduledValues(now)
+    gain.gain.setValueAtTime(Math.max(0.001, gain.gain.value), now)
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.9)
+    fadeTimer = setTimeout(() => {
+      fadeTimer = null
+      cleanup()
+    }, 950)
+  } catch {
+    cleanup()
   }
-  fadeRaf = requestAnimationFrame(step)
 }
 
 const probeSingleDevice = async (deviceId) => {
-  const Context = window.AudioContext || window.webkitAudioContext
   let stream = null
-  let ctx = null
+  let mediaSrc = null
+  let analyser = null
   try {
     try {
       stream = await navigator.mediaDevices.getUserMedia({
@@ -171,12 +177,13 @@ const probeSingleDevice = async (deviceId) => {
       stream = await navigator.mediaDevices.getUserMedia({ audio: { deviceId } })
     }
 
-    if (!Context) return { status: 'silent', peak: 0 }
-    ctx = new Context()
-    const analyser = ctx.createAnalyser()
+    // Reuse the SAME shared AudioContext so opening/closing contexts never interrupts the chime!
+    const ctx = getSharedAudioContext()
+    if (!ctx) return { status: 'silent', peak: 0 }
+    analyser = ctx.createAnalyser()
     analyser.fftSize = 256
-    const src = ctx.createMediaStreamSource(stream)
-    src.connect(analyser)
+    mediaSrc = ctx.createMediaStreamSource(stream)
+    mediaSrc.connect(analyser)
 
     const buf = new Uint8Array(analyser.frequencyBinCount)
     let peak = 0
@@ -195,8 +202,9 @@ const probeSingleDevice = async (deviceId) => {
   } catch {
     return { status: 'error', peak: 0 }
   } finally {
+    try { mediaSrc?.disconnect() } catch {}
+    try { analyser?.disconnect() } catch {}
     stream?.getTracks().forEach((t) => t.stop())
-    ctx?.close().catch(() => {})
   }
 }
 
