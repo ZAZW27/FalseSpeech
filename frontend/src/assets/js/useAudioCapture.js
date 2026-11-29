@@ -115,6 +115,8 @@ export function useAudioCapture(options = {}) {
   let chunkTimer = null
   let sessionId = 0 // bumped on start and stop, so late results from old sessions are ignored
   let backendSessionId = null // server DetectionSessionRow.id shared by all chunks in this listening run
+  let chunkSeq = 0
+  let preferHttpChunk = false
   let isStarting = false
   let logId = 0
   let audioCtx = null
@@ -304,17 +306,118 @@ export function useAudioCapture(options = {}) {
     }, chunkSize.value * 1000 + CHUNK_GRACE_MS)
   }
 
+  const applyChunkResult = (data, { silent, blob, currentSession, via = 'ws' }) => {
+    if (currentSession !== sessionId) return
+    if (data.session_id && !backendSessionId) backendSessionId = data.session_id
+
+    if (data.error) {
+      pushLog(`error: ${data.error}`, 'warn')
+      if (String(data.error).toLowerCase().includes(FUP_MARKER)) {
+        fairUsageExceeded.value = true
+        errorMessage.value = `${data.error}. Listening was stopped.`
+        options.onFairUsage?.(data.error)
+        stopCapture()
+      }
+      return
+    }
+
+    const fake = Number(data.fek_prob ?? data.fake_prob) || 0
+    const real = Number(data.ril_prob ?? data.real_prob) || 0
+    const segIdx = data.segment_index ?? data.chunk_index ?? '?'
+    const { label, tone } = classifyChunk({ silent, real, fake })
+
+    currentResult.value = { label, tone, fake, real, silent, size: blob.size, segmentIndex: segIdx }
+    history.value.unshift({
+      id: `${data.session_id ?? 's'}-${segIdx}-${blob.size}-${Date.now()}`,
+      time: new Date().toLocaleTimeString(),
+      chunk: segIdx,
+      size: blob.size,
+      label,
+      tone,
+      fake,
+    })
+    if (history.value.length > MAX_HISTORY) history.value.length = MAX_HISTORY
+
+    pushLog(
+      `result (${via}): ${label} (fake=${fake.toFixed(3)}, session=${data.session_id}, quota=${data.quota_used}/${data.quota_limit})`,
+      tone === 'uncertain' ? 'warn' : tone,
+    )
+
+    if (data.quota_used != null) options.onQuota?.(data.quota_used, data.quota_limit)
+  }
+
+  const sendChunkViaHttp = async (blob, currentSession, silent) => {
+    if (currentSession !== sessionId) return
+    try {
+      if (!backendSessionId) {
+        const sRes = await authFetch('/api/history/sessions', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ source: 'web' }),
+        })
+        if (sRes.status === 401) {
+          clearToken()
+          stopCapture()
+          setTimeout(() => options.onSessionExpired?.(), EXPIRED_REDIRECT_MS)
+          return
+        }
+        if (sRes.ok) {
+          const sData = await sRes.json()
+          backendSessionId = sData.session_id
+        }
+      }
+      if (!backendSessionId || currentSession !== sessionId) return
+
+      const idx = ++chunkSeq
+      const ext = blob.type.includes('ogg') ? 'ogg' : blob.type.includes('mp4') ? 'mp4' : 'webm'
+      const fd = new FormData()
+      fd.append('file', blob, `live_chunk_${idx}.${ext}`)
+      fd.append('session_id', String(backendSessionId))
+      fd.append('chunk_index', String(idx))
+      fd.append('start_s', String((idx - 1) * chunkSize.value))
+      fd.append('end_s', String(idx * chunkSize.value))
+
+      pushLog(`sending ${blob.size} bytes (https)`)
+      const res = await authFetch('/api/detect/chunk', { method: 'POST', body: fd })
+      if (currentSession !== sessionId) return
+
+      if (res.status === 401) {
+        pushLog('Session expired. Redirecting to login...', 'warn')
+        clearToken()
+        stopCapture()
+        setTimeout(() => options.onSessionExpired?.(), EXPIRED_REDIRECT_MS)
+        return
+      }
+
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        const detail = data?.detail || `Chunk analysis failed (${res.status})`
+        applyChunkResult({ error: detail }, { silent, blob, currentSession, via: 'https' })
+        return
+      }
+      applyChunkResult(data, { silent, blob, currentSession, via: 'https' })
+    } catch (err) {
+      pushLog(`https chunk error: ${err?.message || 'network failure'}`, 'warn')
+    }
+  }
+
   // One WebSocket per chunk: connect, send the blob, read one result, close.
-  // All chunks in the same listening run pass the same backendSessionId so they group under one session.
+  // Automatically falls back to HTTPS POST /api/detect/chunk if WSS handshake drops (e.g. Code 1006).
   const sendChunk = (blob, currentSession) => {
     const silent = blob.size < SILENCE_THRESHOLD_BYTES
     statusText.value = `chunk: ${blob.size} bytes${silent ? ' -- LIKELY SILENCE' : ''}`
     statusWarn.value = silent
 
+    if (preferHttpChunk) {
+      sendChunkViaHttp(blob, currentSession, silent)
+      return
+    }
+
     const qs = new URLSearchParams({ token: getToken() ?? '', source: 'web' })
     if (backendSessionId) qs.set('session_id', String(backendSessionId))
     const ws = new WebSocket(`${WS_BASE}/ws/audio?${qs.toString()}`)
     ws.binaryType = 'arraybuffer'
+    let settled = false
 
     ws.onopen = async () => {
       pushLog(`sending ${blob.size} bytes`)
@@ -322,46 +425,10 @@ export function useAudioCapture(options = {}) {
     }
 
     ws.onmessage = (event) => {
+      settled = true
       try {
         const data = JSON.parse(event.data)
-        if (currentSession !== sessionId) return // session was stopped meanwhile
-        if (data.session_id && !backendSessionId) backendSessionId = data.session_id
-
-        if (data.error) {
-          pushLog(`error: ${data.error}`, 'warn')
-
-          // Fair Usage Policy: tell the user, then stop listening.
-          if (String(data.error).toLowerCase().includes(FUP_MARKER)) {
-            fairUsageExceeded.value = true
-            errorMessage.value = `${data.error}. Listening was stopped.`
-            options.onFairUsage?.(data.error)
-            stopCapture()
-          }
-          return
-        }
-
-        const fake = Number(data.fek_prob) || 0
-        const real = Number(data.ril_prob) || 0
-        const { label, tone } = classifyChunk({ silent, real, fake })
-
-        currentResult.value = { label, tone, fake, real, silent, size: blob.size, segmentIndex: data.segment_index }
-        history.value.unshift({
-          id: `${data.session_id ?? 's'}-${data.segment_index ?? Date.now()}-${blob.size}`,
-          time: new Date().toLocaleTimeString(),
-          chunk: data.segment_index ?? '?',
-          size: blob.size,
-          label,
-          tone,
-          fake,
-        })
-        if (history.value.length > MAX_HISTORY) history.value.length = MAX_HISTORY
-
-        pushLog(
-          `result: ${label} (fake=${fake.toFixed(3)}, session=${data.session_id}, quota=${data.quota_used}/${data.quota_limit})`,
-          tone === 'uncertain' ? 'warn' : tone,
-        )
-
-        if (data.quota_used != null) options.onQuota?.(data.quota_used, data.quota_limit)
+        applyChunkResult(data, { silent, blob, currentSession, via: 'ws' })
       } catch (error) {
         pushLog(`parse error: ${error.message}`, 'warn')
       } finally {
@@ -369,14 +436,23 @@ export function useAudioCapture(options = {}) {
       }
     }
 
-    ws.onerror = () => pushLog('ws network error', 'warn')
+    ws.onerror = () => {
+      if (!settled) {
+        pushLog('ws blocked/dropped, switching live stream to HTTPS fallback', 'warn')
+      }
+    }
     ws.onclose = (event) => {
       if (event.code === 1008) {
+        settled = true
         pushLog('Session expired. Redirecting to login...', 'warn')
         clearToken()
         stopCapture()
         setTimeout(() => options.onSessionExpired?.(), EXPIRED_REDIRECT_MS)
-      } else if (event.code !== 1000 && event.code !== 1005) {
+      } else if (!settled && currentSession === sessionId) {
+        settled = true
+        preferHttpChunk = true
+        sendChunkViaHttp(blob, currentSession, silent)
+      } else if (event.code !== 1000 && event.code !== 1005 && !settled) {
         pushLog(`ws closed unexpectedly: Code ${event.code} - ${event.reason}`, 'warn')
       }
     }
@@ -410,6 +486,8 @@ export function useAudioCapture(options = {}) {
     isStarting = true
     errorMessage.value = ''
     fairUsageExceeded.value = false
+    chunkSeq = 0
+    preferHttpChunk = false
 
     try {
       if (mode.value === 'monitor') await openMonitor()

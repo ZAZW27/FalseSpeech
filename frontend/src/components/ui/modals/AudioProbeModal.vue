@@ -218,18 +218,23 @@ const runScan = async () => {
   scanDone.value = false
   selectedDriverId.value = ''
 
-  // Start chime immediately inside the click gesture BEFORE awaiting getUserMedia/enumerateDevices
-  // so Brave/Chrome/Safari never block playback for losing user-gesture activation
-  const tonePromise = startTestTone()
-
-  await prepareDeviceList()
-  if (cancelScan) {
-    stopTestTone(true)
-    isScanning.value = false
-    return
+  // Only enumerate devices if we don't have them yet; otherwise keep the existing list
+  // so calling getUserMedia({audio:true}) doesn't duck/restart the continuous soothing chime!
+  if (rows.value.length === 0) {
+    await prepareDeviceList()
+    if (cancelScan) {
+      isScanning.value = false
+      return
+    }
+  } else {
+    rows.value.forEach((r) => {
+      r.status = 'pending'
+      r.peak = 0
+    })
   }
 
-  await tonePromise
+  // Play the calming chime ONCE continuously across all devices until the scan finishes
+  await startTestTone()
   // Brief head-start so the chime fade-in reaches the audio pipeline before probing the first driver
   await new Promise((r) => setTimeout(r, 250))
 
