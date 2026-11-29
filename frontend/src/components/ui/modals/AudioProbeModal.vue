@@ -4,7 +4,7 @@ import BaseModal from '@/components/ui/modals/BaseModal.vue'
 import BaseButton from '@/components/ui/buttons/BaseButton.vue'
 
 const PROBE_AUDIO_URL = '/audio/probe-chime.wav'
-const PROBE_MS = 700
+const PROBE_MS = 1600
 const ACTIVE_PEAK_THRESHOLD = 4
 
 const props = defineProps({
@@ -22,12 +22,14 @@ const scanDone = ref(false)
 const selectedDriverId = ref('')
 const isPlayingTone = ref(false)
 let cancelScan = false
-let sharedCtx = null
+let playbackCtx = null
+let captureCtx = null
 let toneGain = null
 let toneSource = null
 let synthOscs = []
 let cachedAudioBuffer = null
 let fadeTimer = null
+let activeHandles = []
 
 const isInternalDriver = (label) => {
   const s = String(label || '').toLowerCase()
@@ -43,21 +45,46 @@ const activeExternalRows = computed(() => rows.value.filter((r) => r.status === 
 const noInternalDetected = computed(() => scanDone.value && activeInternalRows.value.length === 0)
 const selectedRow = computed(() => rows.value.find((r) => r.deviceId === selectedDriverId.value) || null)
 
-const getSharedAudioContext = () => {
+const getPlaybackContext = () => {
   const Context = window.AudioContext || window.webkitAudioContext
   if (!Context) return null
-  if (!sharedCtx || sharedCtx.state === 'closed') {
-    sharedCtx = new Context()
+  if (!playbackCtx || playbackCtx.state === 'closed') {
+    playbackCtx = new Context()
   }
-  if (sharedCtx.state === 'suspended') {
-    sharedCtx.resume().catch(() => {})
+  if (playbackCtx.state === 'suspended') {
+    playbackCtx.resume().catch(() => {})
   }
-  return sharedCtx
+  return playbackCtx
+}
+
+const getCaptureContext = () => {
+  const Context = window.AudioContext || window.webkitAudioContext
+  if (!Context) return null
+  if (!captureCtx || captureCtx.state === 'closed') {
+    captureCtx = new Context()
+  }
+  if (captureCtx.state === 'suspended') {
+    captureCtx.resume().catch(() => {})
+  }
+  return captureCtx
+}
+
+const releaseHandles = (handles = activeHandles) => {
+  handles.forEach((h) => {
+    try { h?.mediaSrc?.disconnect() } catch {}
+    try { h?.analyser?.disconnect() } catch {}
+    h?.stream?.getTracks().forEach((t) => {
+      try { t.stop() } catch {}
+    })
+  })
+  if (handles === activeHandles) {
+    activeHandles = []
+  }
 }
 
 const startTestTone = async () => {
   stopTestTone(true)
-  const ctx = getSharedAudioContext()
+  const ctx = getPlaybackContext()
   if (!ctx) {
     isPlayingTone.value = false
     return
@@ -66,7 +93,7 @@ const startTestTone = async () => {
   try {
     toneGain = ctx.createGain()
     toneGain.gain.setValueAtTime(0.001, ctx.currentTime)
-    toneGain.gain.exponentialRampToValueAtTime(0.55, ctx.currentTime + 0.15)
+    toneGain.gain.exponentialRampToValueAtTime(0.55, ctx.currentTime + 0.18)
     toneGain.connect(ctx.destination)
 
     if (!cachedAudioBuffer) {
@@ -76,7 +103,7 @@ const startTestTone = async () => {
       cachedAudioBuffer = await ctx.decodeAudioData(arr)
     }
 
-    // Play strictly ONCE continuously through Web Audio API (no HTMLAudioElement re-trigger, no looping restart)
+    // Play ONCE continuously on its own isolated playback AudioContext while all devices are probed in parallel
     const src = ctx.createBufferSource()
     src.buffer = cachedAudioBuffer
     src.loop = false
@@ -113,7 +140,7 @@ const startTestTone = async () => {
   }
 }
 
-const stopTestTone = (immediate = false) => {
+const stopTestTone = (immediate = false, onFinished = null) => {
   if (fadeTimer) {
     clearTimeout(fadeTimer)
     fadeTimer = null
@@ -121,13 +148,11 @@ const stopTestTone = (immediate = false) => {
   const src = toneSource
   const oscs = synthOscs
   const gain = toneGain
-  const ctx = sharedCtx
+  const ctx = playbackCtx
   toneSource = null
   synthOscs = []
   toneGain = null
   isPlayingTone.value = false
-
-  if (!ctx || (!src && oscs.length === 0)) return
 
   const cleanup = () => {
     try { src?.stop() } catch {}
@@ -137,6 +162,12 @@ const stopTestTone = (immediate = false) => {
       try { o.disconnect() } catch {}
     })
     try { gain?.disconnect() } catch {}
+    if (typeof onFinished === 'function') onFinished()
+  }
+
+  if (!ctx || (!src && oscs.length === 0)) {
+    if (typeof onFinished === 'function') onFinished()
+    return
   }
 
   if (immediate || !gain) {
@@ -144,7 +175,7 @@ const stopTestTone = (immediate = false) => {
     return
   }
 
-  // Smooth exponential fade-out (~900ms) into silence at the end of the scan
+  // Smooth exponential fade-out (~900ms) into silence BEFORE releasing capture tracks
   try {
     const now = ctx.currentTime
     gain.gain.cancelScheduledValues(now)
@@ -159,10 +190,8 @@ const stopTestTone = (immediate = false) => {
   }
 }
 
-const probeSingleDevice = async (deviceId) => {
+const openDeviceHandle = async (deviceId, capCtx) => {
   let stream = null
-  let mediaSrc = null
-  let analyser = null
   try {
     try {
       stream = await navigator.mediaDevices.getUserMedia({
@@ -177,34 +206,23 @@ const probeSingleDevice = async (deviceId) => {
       stream = await navigator.mediaDevices.getUserMedia({ audio: { deviceId } })
     }
 
-    // Reuse the SAME shared AudioContext so opening/closing contexts never interrupts the chime!
-    const ctx = getSharedAudioContext()
-    if (!ctx) return { status: 'silent', peak: 0 }
-    analyser = ctx.createAnalyser()
+    const analyser = capCtx.createAnalyser()
     analyser.fftSize = 256
-    mediaSrc = ctx.createMediaStreamSource(stream)
+    const mediaSrc = capCtx.createMediaStreamSource(stream)
     mediaSrc.connect(analyser)
-
-    const buf = new Uint8Array(analyser.frequencyBinCount)
-    let peak = 0
-    const started = performance.now()
-
-    while (performance.now() - started < PROBE_MS && !cancelScan) {
-      analyser.getByteFrequencyData(buf)
-      let sum = 0
-      for (let i = 0; i < buf.length; i++) sum += buf[i]
-      const level = Math.min(100, Math.round((sum / buf.length / 128) * 100 * 2))
-      if (level > peak) peak = level
-      await new Promise((r) => setTimeout(r, 50))
+    return {
+      ok: true,
+      stream,
+      mediaSrc,
+      analyser,
+      buf: new Uint8Array(analyser.frequencyBinCount),
+      peak: 0,
     }
-
-    return { status: peak >= ACTIVE_PEAK_THRESHOLD ? 'active' : 'silent', peak }
   } catch {
-    return { status: 'error', peak: 0 }
-  } finally {
-    try { mediaSrc?.disconnect() } catch {}
-    try { analyser?.disconnect() } catch {}
-    stream?.getTracks().forEach((t) => t.stop())
+    stream?.getTracks().forEach((t) => {
+      try { t.stop() } catch {}
+    })
+    return { ok: false, stream: null, mediaSrc: null, analyser: null, buf: null, peak: 0 }
   }
 }
 
@@ -225,9 +243,11 @@ const runScan = async () => {
   isScanning.value = true
   scanDone.value = false
   selectedDriverId.value = ''
+  releaseHandles()
 
-  // Only enumerate devices if we don't have them yet; otherwise keep the existing list
-  // so calling getUserMedia({audio:true}) doesn't duck/restart the continuous soothing chime!
+  // Unlock playback AudioContext inside the user's click gesture before any awaits
+  getPlaybackContext()
+
   if (rows.value.length === 0) {
     await prepareDeviceList()
     if (cancelScan) {
@@ -241,25 +261,70 @@ const runScan = async () => {
     })
   }
 
-  // Play the calming chime ONCE continuously across all devices until the scan finishes
+  // Open ALL capture streams FIRST (silently) BEFORE starting the chime so PipeWire/PulseAudio/WASAPI
+  // never renegotiates, ducks, or restarts playback while switching between devices!
+  const capCtx = getCaptureContext()
+  rows.value.forEach((r) => {
+    r.status = 'scanning'
+  })
+
+  const handles = capCtx
+    ? await Promise.all(rows.value.map((r) => openDeviceHandle(r.deviceId, capCtx)))
+    : rows.value.map(() => ({ ok: false, stream: null, mediaSrc: null, analyser: null, buf: null, peak: 0 }))
+
+  activeHandles = handles
+
+  if (cancelScan) {
+    releaseHandles(handles)
+    isScanning.value = false
+    return
+  }
+
+  // Brief settle delay after all getUserMedia streams are already open
+  await new Promise((r) => setTimeout(r, 120))
+
+  // Start the calming chime ONCE - zero getUserMedia/track.stop calls happen while it plays!
   await startTestTone()
-  // Brief head-start so the chime fade-in reaches the audio pipeline before probing the first driver
-  await new Promise((r) => setTimeout(r, 250))
+  await new Promise((r) => setTimeout(r, 180))
+
+  // Measure every open device simultaneously during the single uninterrupted chime
+  const started = performance.now()
+  while (performance.now() - started < PROBE_MS && !cancelScan) {
+    for (let i = 0; i < handles.length; i++) {
+      const h = handles[i]
+      if (!h.ok || !h.analyser) continue
+      h.analyser.getByteFrequencyData(h.buf)
+      let sum = 0
+      for (let j = 0; j < h.buf.length; j++) sum += h.buf[j]
+      const level = Math.min(100, Math.round((sum / h.buf.length / 128) * 100 * 2))
+      if (level > h.peak) {
+        h.peak = level
+        rows.value[i].peak = level
+      }
+    }
+    await new Promise((r) => setTimeout(r, 50))
+  }
 
   const activeRows = []
   for (let i = 0; i < rows.value.length; i++) {
-    if (cancelScan) break
-    rows.value[i].status = 'scanning'
-    const res = await probeSingleDevice(rows.value[i].deviceId)
-    if (cancelScan) break
-    rows.value[i].status = res.status
-    rows.value[i].peak = res.peak
-    if (res.status === 'active') activeRows.push(rows.value[i])
+    const h = handles[i]
+    if (!h.ok) {
+      rows.value[i].status = 'error'
+      rows.value[i].peak = 0
+    } else {
+      rows.value[i].peak = h.peak
+      rows.value[i].status = h.peak >= ACTIVE_PEAK_THRESHOLD ? 'active' : 'silent'
+      if (rows.value[i].status === 'active') activeRows.push(rows.value[i])
+    }
   }
 
-  stopTestTone()
+  // Fade chime out smoothly FIRST, then release capture streams once completely silent
+  stopTestTone(false, () => releaseHandles(handles))
   isScanning.value = false
-  if (cancelScan) return
+  if (cancelScan) {
+    releaseHandles(handles)
+    return
+  }
   scanDone.value = true
 
   // Mark every active driver immediately so the Audio Input dropdown shows the verified dot even without clicking
@@ -290,14 +355,16 @@ const pickDriver = (row) => {
 const close = () => {
   cancelScan = true
   isScanning.value = false
-  stopTestTone()
+  stopTestTone(true)
+  releaseHandles()
   emit('update:modelValue', false)
 }
 
 const useTabShare = () => {
   cancelScan = true
   isScanning.value = false
-  stopTestTone()
+  stopTestTone(true)
+  releaseHandles()
   emit('switch-tab-mode')
   emit('update:modelValue', false)
 }
@@ -312,12 +379,16 @@ watch(
     } else {
       cancelScan = true
       isScanning.value = false
-      stopTestTone()
+      stopTestTone(true)
+      releaseHandles()
     }
   },
 )
 
-onBeforeUnmount(stopTestTone)
+onBeforeUnmount(() => {
+  stopTestTone(true)
+  releaseHandles()
+})
 </script>
 
 <template>
