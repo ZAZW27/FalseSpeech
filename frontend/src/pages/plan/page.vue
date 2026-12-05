@@ -107,6 +107,9 @@ const confirmUpgrade = async (paymentMethod, refresh) => {
       return
     }
     if (!data.payment_url) throw new Error('Payment link was not returned by the server.')
+    try {
+      localStorage.setItem('fs_pending_payment', '1')
+    } catch {}
     window.location.href = data.payment_url
   } catch (error) {
     upgradeError.value = `Could not complete checkout. ${error.message}`

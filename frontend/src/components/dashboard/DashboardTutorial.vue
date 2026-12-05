@@ -72,7 +72,9 @@ const isLast = computed(() => stepIndex.value >= activeSteps.value.length - 1)
 
 const updateViewport = () => {
   if (typeof window === 'undefined') return
-  viewport.value = { width: window.innerWidth, height: window.innerHeight }
+  const vw = document.documentElement?.clientWidth || window.innerWidth
+  const vh = document.documentElement?.clientHeight || window.innerHeight
+  viewport.value = { width: vw, height: vh }
 }
 
 const buildAvailableSteps = () => {
