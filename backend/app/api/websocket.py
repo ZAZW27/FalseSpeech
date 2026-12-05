@@ -253,5 +253,5 @@ async def websocket_endpoint(websocket: WebSocket):
         except Exception as e:
             logger.error(f"failed to finalize session: {e}")
         finally:
-            manager.disconnect(user.id)
+            manager.disconnect(user.id, websocket)
             db.close()
