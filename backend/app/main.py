@@ -7,7 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 
-from app.config import id_model, device
+from app.config import id_model, secondary_model, ensemble_primary_weight, device
 from app.service import inference, scheduler
 from app.api.routes import router as http_router
 from app.api.websocket import router as ws_router
@@ -20,7 +20,7 @@ logger = logging.getLogger(__name__)
 @asynccontextmanager
 async def lifespan(app: FastAPI): 
     init_db()
-    inference.loading_model(id_model, device)
+    inference.loading_model(id_model, device, secondary_model, ensemble_primary_weight)
     inference.start_priority_worker()
     scheduler.start_subscription_scheduler()
     yield

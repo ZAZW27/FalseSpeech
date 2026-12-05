@@ -6,7 +6,9 @@ jwt_secret = os.getenv("JWT_SECRET", "dev-only-change-me-in-prod")
 jwt_algo = "HS256"
 jwt_expires = int(os.getenv("JWT_EXPIRE_MINUTES", "1440"))
 
-id_model = os.getenv("MODEL_ID", "nii-yamagishilab/wav2vec-large-anti-deepfake")
+id_model = os.getenv("MODEL_ID", "SpeechAntiSpoofingBenchmarks/XLSR-SLS")
+secondary_model = os.getenv("SECONDARY_MODEL_ID", "").strip()
+ensemble_primary_weight = float(os.getenv("ENSEMBLE_PRIMARY_WEIGHT", "0.45"))
 target_sr = int(os.getenv("TARGET_SR", "16000"))
 chunk_dur = int(os.getenv("CHUNK_DURATION_S", "10"))
 device = os.getenv("DEVICE", "auto")  # "cpu" | "cuda" | "auto"

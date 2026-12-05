@@ -27,7 +27,11 @@ services:
             - .env
         environment:
             DATABASE_URL: ${NEON_DATABAES_URL:-postgresql+psycopg://falsespeech:falsespeech_dev@db:5432/falsespeech}
-            MODEL_ID: nii-yamagishilab/wav2vec-large-anti-deepfake
+            MODEL_ID: ${MODEL_ID:-SpeechAntiSpoofingBenchmarks/XLSR-SLS}
+            SECONDARY_MODEL_ID: ${SECONDARY_MODEL_ID:-}
+            ENSEMBLE_PRIMARY_WEIGHT: ${ENSEMBLE_PRIMARY_WEIGHT:-0.45}
+            DEVICE: ${DEVICE:-auto}
+            CORS_ORIGINS: http://localhost:5173,http://127.0.0.1:5173
         depends_on:
             db:
                 condition: service_healthy
@@ -45,6 +49,8 @@ services:
     frontend:
         image: node:26-alpine
         working_dir: /app
+        environment:
+            VITE_API_URL: http://localhost:7860
         volumes:
             - ./frontend:/app
             - /app/node_modules
