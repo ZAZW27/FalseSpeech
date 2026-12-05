@@ -20,6 +20,7 @@ _secondary_entry = None
 _primary_weight = 0.45
 
 W2V2_AASIST_WIN_SAMPLES = 64600  # 4.0375s at 16 kHz (Tak et al. SSL Anti-Spoofing CM)
+FORENSICS_WIN_SAMPLES = 80000    # 5.0s at 16 kHz (Eliya Forensics XLS-R + AASIST)
 
 # RF-10.1: Tier-based AI Inference Priority Queue
 # Lower integer = higher priority: Pro Max & Lifetime (0) > Pro (1) > Free (2)
@@ -83,10 +84,37 @@ def _pad_or_window_64600(audio_1d: np.ndarray) -> list:
 
 
 def _load_single_model(model_id: str, target_device: torch.device) -> dict:
-    """Loads ONNX W2V2-AASIST CM, legacy nii-yamagishilab, or standard HF transformers audio classifier."""
+    """Loads Forensics XLS-R+AASIST, ONNX CM, legacy nii-yamagishilab, or standard HF transformers classifier."""
     logger.info(f"Loading AntiDeepfake CM model: {model_id} on {target_device}")
 
     low_id = model_id.lower()
+    if "forensics_0.3b_xlsr" in low_id or "forensics_0.3b_base" in low_id:
+        from huggingface_hub import hf_hub_download
+        from safetensors.torch import load_file
+
+        if "forensics_0.3b_base" in low_id:
+            from app.models.forensics_wavlm_model import DeepfakeDetector
+            ckpt_name = "checkpoint_epoch_5.safetensors"
+        else:
+            from app.models.forensics_model import DeepfakeDetector
+            ckpt_name = "checkpoint_epoch_4.safetensors"
+
+        hf_hub_download(model_id, "config.json")
+        st_path = hf_hub_download(model_id, ckpt_name)
+        model = DeepfakeDetector().to(target_device).eval()
+        state = load_file(st_path)
+        model.load_state_dict(state, strict=False)
+        logger.info(f"Forensics ({model_id}) loaded on {target_device} from {st_path}")
+        return {
+            "model_id": model_id,
+            "kind": "forensics",
+            "model": model,
+            "feature_extractor": None,
+            "onnx_input_name": None,
+            "real_idx": 1,
+            "fake_idx": 0,
+        }
+
     if "w2v2-aasist" in low_id or "xlsr-sls" in low_id or low_id.endswith(".onnx"):
         import onnxruntime as ort
         from huggingface_hub import hf_hub_download
@@ -207,6 +235,31 @@ def is_loaded() -> bool:
 
 
 def _run_entry(entry: dict, wav_tensor) -> Tuple[float, float]:
+    if entry["kind"] == "forensics":
+        wav_1d = wav_tensor.detach().cpu().reshape(-1).float()
+        if wav_1d.numel() == 0:
+            wav_1d = torch.zeros(FORENSICS_WIN_SAMPLES, dtype=torch.float32)
+        wav_1d = wav_1d / (wav_1d.abs().max() + 1e-8)
+        n = int(wav_1d.shape[0])
+        windows = []
+        if n <= FORENSICS_WIN_SAMPLES:
+            reps = (FORENSICS_WIN_SAMPLES + n - 1) // n
+            windows.append(wav_1d.repeat(reps)[:FORENSICS_WIN_SAMPLES])
+        else:
+            for start in range(0, n, FORENSICS_WIN_SAMPLES):
+                seg = wav_1d[start:start + FORENSICS_WIN_SAMPLES]
+                if seg.shape[0] < FORENSICS_WIN_SAMPLES:
+                    if windows and seg.shape[0] < 8000:
+                        break
+                    reps = (FORENSICS_WIN_SAMPLES + seg.shape[0] - 1) // seg.shape[0]
+                    seg = seg.repeat(reps)[:FORENSICS_WIN_SAMPLES]
+                windows.append(seg)
+        batch = torch.stack(windows, dim=0).to(_device)
+        logits = entry["model"](batch).float()
+        bonafide = float(torch.sigmoid(logits.mean()).item())
+        fake = 1.0 - bonafide
+        return bonafide, fake
+
     if entry["kind"] == "onnx":
         audio_np = wav_tensor.detach().cpu().numpy().reshape(-1).astype(np.float32)
         windows = _pad_or_window_64600(audio_np)

@@ -18,6 +18,8 @@ services:
 
     antideepfake-server:
         build: ./backend
+        sysctls:
+            - net.ipv6.conf.all.disable_ipv6=1
         ports:
             - "7860:7860"
         volumes:
@@ -27,7 +29,7 @@ services:
             - .env
         environment:
             DATABASE_URL: ${NEON_DATABAES_URL:-postgresql+psycopg://falsespeech:falsespeech_dev@db:5432/falsespeech}
-            MODEL_ID: ${MODEL_ID:-SpeechAntiSpoofingBenchmarks/XLSR-SLS}
+            MODEL_ID: ${MODEL_ID:-eliya/forensics_0.3B_base_deepfake_classifier}
             SECONDARY_MODEL_ID: ${SECONDARY_MODEL_ID:-}
             ENSEMBLE_PRIMARY_WEIGHT: ${ENSEMBLE_PRIMARY_WEIGHT:-0.45}
             DEVICE: ${DEVICE:-auto}
