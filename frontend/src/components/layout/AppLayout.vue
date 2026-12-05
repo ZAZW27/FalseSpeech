@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, provide, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, provide, ref } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { brand } from '@/assets/data/site'
 import { authFetch, clearToken, getToken } from '@/assets/js/api'
@@ -78,12 +78,56 @@ const loadUser = async () => {
     try {
       localStorage.setItem(USER_CACHE_KEY, JSON.stringify(fresh))
     } catch {}
+
+    // Automatically sync any pending Midtrans orders (covers mobile/desktop return if Midtrans callback URL didn't load)
+    const hasPendingFlag = (() => {
+      try {
+        return localStorage.getItem('fs_pending_payment') === '1'
+      } catch {
+        return false
+      }
+    })()
+    if (hasPendingFlag || (route.path || '').startsWith('/plan') || (route.path || '').startsWith('/dashboard')) {
+      syncPendingPayments()
+    }
   } catch {
     if (!user.value) {
       errorMessage.value = 'We could not load your account. Please check your connection and try again.'
     }
   } finally {
     isLoading.value = false
+  }
+}
+
+let syncingPayments = false
+const syncPendingPayments = async () => {
+  if (syncingPayments || !getToken()) return
+  syncingPayments = true
+  try {
+    const syncRes = await authFetch('/api/payment/sync', { method: 'POST' })
+    if (!syncRes.ok) return
+    const data = await syncRes.json()
+    if (data?.user) {
+      user.value = data.user
+      try {
+        localStorage.setItem(USER_CACHE_KEY, JSON.stringify(data.user))
+      } catch {}
+    }
+    if (data?.synced > 0) {
+      try {
+        localStorage.removeItem('fs_pending_payment')
+      } catch {}
+    }
+  } catch {
+    // Non-blocking background sync
+  } finally {
+    syncingPayments = false
+  }
+}
+
+const onVisibilityChange = () => {
+  if (document.visibilityState === 'visible') {
+    syncPendingPayments()
   }
 }
 
@@ -99,11 +143,17 @@ provide('appUser', user)
 provide('updateQuota', updateQuota)
 
 useBodyScrollLock(drawerOpen)
-onMounted(loadUser)
+onMounted(() => {
+  loadUser()
+  document.addEventListener('visibilitychange', onVisibilityChange)
+})
+onBeforeUnmount(() => {
+  document.removeEventListener('visibilitychange', onVisibilityChange)
+})
 </script>
 
 <template>
-  <div class="min-h-screen bg-back-prime text-white lg:pl-[260px]">
+  <div class="min-h-screen overflow-x-clip bg-back-prime text-white lg:pl-[260px]">
     <!-- Desktop sidebar -->
     <aside class="fixed inset-y-0 left-0 z-30 hidden w-[260px] border-r border-back-secondary bg-back-prime lg:block">
       <AppSidebar :user="user" @logout="logout" />
@@ -132,7 +182,7 @@ onMounted(loadUser)
       </div>
     </Teleport>
 
-    <main class="mx-auto w-full max-w-[1180px] px-5 pb-12 pt-6 lg:px-10 lg:pt-9">
+    <main class="mx-auto w-full min-w-0 max-w-[1180px] px-5 pb-12 pt-6 lg:px-10 lg:pt-9">
       <!-- Loaded -->
       <template v-if="user">
         <div class="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">

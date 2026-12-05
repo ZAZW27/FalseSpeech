@@ -443,11 +443,30 @@ export function useAudioCapture(options = {}) {
     }
     ws.onclose = (event) => {
       if (event.code === 1008) {
-        settled = true
-        pushLog('Session expired. Redirecting to login...', 'warn')
-        clearToken()
-        stopCapture()
-        setTimeout(() => options.onSessionExpired?.(), EXPIRED_REDIRECT_MS)
+        const reason = String(event.reason || '').toLowerCase()
+        const isAuthFailure =
+          !reason ||
+          reason.includes('token') ||
+          reason.includes('user not found') ||
+          reason.includes('unauth')
+
+        if (isAuthFailure) {
+          settled = true
+          pushLog('Session expired. Redirecting to login...', 'warn')
+          clearToken()
+          stopCapture()
+          setTimeout(() => options.onSessionExpired?.(), EXPIRED_REDIRECT_MS)
+        } else if (reason.includes('quota')) {
+          settled = true
+          errorMessage.value = event.reason || 'Daily quota exceeded.'
+          pushLog(`Quota limit reached: ${event.reason}`, 'warn')
+          stopCapture()
+        } else if (!settled && currentSession === sessionId) {
+          // Multi-tab or policy close on WS: do NOT log the user out; fall back seamlessly to HTTPS chunks
+          settled = true
+          preferHttpChunk = true
+          sendChunkViaHttp(blob, currentSession, silent)
+        }
       } else if (!settled && currentSession === sessionId) {
         settled = true
         preferHttpChunk = true

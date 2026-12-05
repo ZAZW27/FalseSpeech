@@ -15,7 +15,8 @@ import ConfidenceBar from "@/components/ui/charts/ConfidenceBar.vue";
 import LogoutConfirmPopover from "@/components/ui/modals/LogoutConfirmPopover.vue";
 
 const ANDROID_APK_URL =
-    import.meta.env.VITE_ANDROID_APK_URL || "/downloads/FalseSpeech.apk";
+    import.meta.env.VITE_ANDROID_APK_URL ||
+    "https://github.com/ZAZW27/FalseSpeechMobile/releases/download/1.0.0/FalseSpeech.apk";
 const ANDROID_DEEP_LINK = "falsespeech://open";
 const ANDROID_TIERS = new Set(["pro_max", "lifetime"]);
 

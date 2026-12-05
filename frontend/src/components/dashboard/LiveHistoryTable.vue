@@ -14,7 +14,7 @@ const columns = 'grid grid-cols-[1.3fr_0.7fr_1fr_1fr_0.9fr] items-center gap-4'
 </script>
 
 <template>
-  <section class="rounded-3xl border-2 border-back-secondary bg-back-secondary/40 py-6">
+  <section class="min-w-0 overflow-hidden rounded-3xl border-2 border-back-secondary bg-back-secondary/40 py-6">
     <header class="px-6">
       <h2 class="text-lg font-bold text-slate-100">Inference history</h2>
       <p class="mt-1 text-xs text-slate-400">Live results for the current session</p>

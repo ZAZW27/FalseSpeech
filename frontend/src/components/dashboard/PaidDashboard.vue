@@ -205,7 +205,7 @@ onMounted(() => {
 
     <!-- Top row: controls on the left, result and developer log on the right -->
     <div class="grid gap-5 xl:grid-cols-12">
-      <section class="flex flex-col gap-5 rounded-3xl border-2 border-back-secondary bg-back-secondary/40 p-6 xl:col-span-5">
+      <section class="flex min-w-0 flex-col gap-5 rounded-3xl border-2 border-back-secondary bg-back-secondary/40 p-6 xl:col-span-5">
         <!-- Top-left Live / Recorded mode switch with sliding indicator icons -->
         <div class="flex items-center justify-between gap-2">
           <div data-tour="source-toggle" class="inline-flex rounded-xl border border-white/15 bg-back-prime/80 p-1 text-xs">
@@ -385,8 +385,8 @@ onMounted(() => {
 
     <!-- Bottom row -->
     <div class="grid gap-5 xl:grid-cols-3">
-      <ActivityChart class="xl:col-span-1" :history="savedHistory" />
-      <LiveHistoryTable class="xl:col-span-2" :rows="liveHistory" />
+      <ActivityChart class="min-w-0 xl:col-span-1" :history="savedHistory" />
+      <LiveHistoryTable class="min-w-0 xl:col-span-2" :rows="liveHistory" />
     </div>
 
     <DashboardTutorial />
