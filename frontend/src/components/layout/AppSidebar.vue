@@ -16,7 +16,7 @@ import LogoutConfirmPopover from "@/components/ui/modals/LogoutConfirmPopover.vu
 
 const ANDROID_APK_URL =
     import.meta.env.VITE_ANDROID_APK_URL ||
-    "https://github.com/ZAZW27/FalseSpeechMobile/releases/download/1.0.0/FalseSpeech.apk";
+    "https://github.com/ZAZW27/FalseSpeechMobile/releases/latest/download/FalseSpeech.apk";
 const ANDROID_DEEP_LINK = "falsespeech://open";
 const ANDROID_TIERS = new Set(["pro_max", "lifetime"]);
 
