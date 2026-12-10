@@ -1,4 +1,5 @@
 import { computed, ref } from 'vue'
+import { t } from '@/assets/js/i18n'
 
 const STORAGE_KEY = 'fs_pref_spike_alerts'
 const CONSECUTIVE_REQUIRED = 2
@@ -58,7 +59,7 @@ export function useSpikeAlert() {
   const toggleAlerts = async () => {
     alertNotice.value = ''
     if (!isSupported) {
-      alertNotice.value = 'Desktop notifications are not supported in this browser.'
+      alertNotice.value = t('alerts.notSupported')
       return
     }
 
@@ -71,7 +72,7 @@ export function useSpikeAlert() {
 
     if (Notification.permission === 'denied') {
       permission.value = 'denied'
-      alertNotice.value = 'Notifications are blocked in browser site settings.'
+      alertNotice.value = t('alerts.blockedInSettings')
       return
     }
 
@@ -91,7 +92,7 @@ export function useSpikeAlert() {
     } else {
       alertsEnabled.value = false
       savePref(false)
-      alertNotice.value = 'Notification permission was not granted.'
+      alertNotice.value = t('alerts.permissionDenied')
     }
   }
 
@@ -117,8 +118,8 @@ export function useSpikeAlert() {
 
     const pct = Math.round((Number(result.fake) || 0) * 100)
     try {
-      const notif = new Notification('False Speech: AI Voice Detected', {
-        body: `${consecutiveFake} consecutive synthetic voice spikes detected (${pct}% AI risk). Click to inspect.`,
+      const notif = new Notification(t('alerts.notifTitle'), {
+        body: t('alerts.notifBody', { count: consecutiveFake, pct }),
         icon: '/favicon.svg',
         tag: 'falsespeech-ai-spike',
       })

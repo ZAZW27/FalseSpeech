@@ -1,11 +1,13 @@
-export const hero = {
-  badge: 'Live AI-voice detection',
-  headlineLead: 'Catch the voice that ',
-  headlineHighlight: "isn't real.",
-  subtext:
-    'False Speech listens to your calls and conversations and tells you, in real time, whether a voice is human or AI-generated.',
+import { computed } from 'vue'
+import { t } from '@/assets/js/i18n'
+
+export const hero = computed(() => ({
+  badge: t('hero.badge'),
+  headlineLead: t('hero.headlineLead'),
+  headlineHighlight: t('hero.headlineHighlight'),
+  subtext: t('hero.subtext'),
   cta: {
-    label: 'Start listening',
-    caption: 'Free · 10 min a day · No setup',
+    label: t('hero.ctaLabel'),
+    caption: t('hero.ctaCaption'),
   },
-}
+}))

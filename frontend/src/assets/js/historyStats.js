@@ -1,14 +1,13 @@
 import { dayKey } from '@/assets/js/format'
+import { getLocaleTag, t } from '@/assets/js/i18n'
 
 // Verdict values from GET /api/history: 'fake' | 'real' | 'mixed'
-export const VERDICT_META = {
-  fake: { label: 'AI voice', tone: 'danger' },
-  real: { label: 'Human voice', tone: 'success' },
-  mixed: { label: 'Mixed', tone: 'lime' },
+export const getVerdictMeta = (verdict) => {
+  if (verdict === 'fake') return { label: t('dashboard.verdictMeta.fake'), tone: 'danger' }
+  if (verdict === 'real') return { label: t('dashboard.verdictMeta.real'), tone: 'success' }
+  if (verdict === 'mixed') return { label: t('dashboard.verdictMeta.mixed'), tone: 'lime' }
+  return { label: verdict ?? t('common.unknown'), tone: 'lime' }
 }
-
-export const getVerdictMeta = (verdict) =>
-  VERDICT_META[verdict] ?? { label: verdict ?? 'Unknown', tone: 'lime' }
 
 // total, AI voices (fake) and human voices (real or mixed).
 export const summarizeHistory = (history = []) => ({
@@ -30,6 +29,7 @@ export const confidenceOf = (item) => {
 // Sessions per day for the last 7 days (oldest first, today last).
 export const buildWeekly = (history = [], now = new Date()) => {
   const counts = new Map()
+  const locale = getLocaleTag()
   history.forEach((item) => {
     const date = new Date(item.started_at)
     if (Number.isNaN(date.getTime())) return
@@ -42,7 +42,7 @@ export const buildWeekly = (history = [], now = new Date()) => {
     const isToday = index === 6
     return {
       key: dayKey(date),
-      label: isToday ? 'Today' : date.toLocaleDateString('en-US', { weekday: 'short' }),
+      label: isToday ? t('common.today') : date.toLocaleDateString(locale, { weekday: 'short' }),
       count: counts.get(dayKey(date)) ?? 0,
       isToday,
     }

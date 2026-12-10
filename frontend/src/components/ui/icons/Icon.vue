@@ -5,6 +5,7 @@ import historyUrl from "./history.svg";
 import planUrl from "./plan.svg";
 import playUrl from "./play.svg";
 import pauseUrl from "./pause.svg";
+import recordUrl from "./record.svg";
 import logoutUrl from "./logout.svg";
 import personUrl from "./person.svg";
 import penUrl from "./pen.svg";
@@ -28,6 +29,7 @@ const svgIcons = {
     card: planUrl,
     plan: planUrl,
     play: playUrl,
+    record: recordUrl,
     pause: pauseUrl,
     stop: pauseUrl,
     logout: logoutUrl,
@@ -55,6 +57,9 @@ const faIcons = {
     alert: "fa-triangle-exclamation",
     mobile: "fa-mobile-screen-button",
     download: "fa-download",
+    globe: "fa-globe",
+    eye: "fa-eye",
+    "eye-slash": "fa-eye-slash",
 };
 
 const svgUrl = computed(() => svgIcons[props.name]);

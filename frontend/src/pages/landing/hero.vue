@@ -55,18 +55,18 @@ const cardPositions = [
                 </h1>
 
                 <p
-                    class="mt-7 max-w-[540px] text-base leading-relaxed text-muted md:text-lg"
+                    class="mt-7 max-w-[540px] text-base leading-relaxed text-slate-200 md:text-lg"
                 >
                     {{ hero.subtext }}
                 </p>
 
                 <div class="mt-10 flex items-center gap-5">
-                    <PlayButton @click="goToDashboard" />
+                    <PlayButton :label="hero.cta.label" @click="goToDashboard" />
                     <div>
-                        <p class="text-xl font-bold md:text-2xl">
+                        <p class="text-xl font-extrabold text-white md:text-2xl">
                             {{ hero.cta.label }}
                         </p>
-                        <p class="mt-1.5 text-sm text-muted">
+                        <p class="mt-1.5 text-sm font-medium text-slate-200">
                             {{ hero.cta.caption }}
                         </p>
                     </div>

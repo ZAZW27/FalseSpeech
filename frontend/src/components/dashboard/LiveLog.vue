@@ -1,15 +1,15 @@
 <script setup>
 import { nextTick, ref, watch } from 'vue'
+import { useI18n } from '@/assets/js/i18n'
 
-// logs: [{ id, time, text, tone: 'fake' | 'real' | 'muted' }]
 const props = defineProps({
   logs: { type: Array, default: () => [] },
   listening: { type: Boolean, default: false },
 })
 
+const { t } = useI18n()
 const scroller = ref(null)
 
-// Keep the newest line in view, like a terminal.
 watch(
   () => props.logs.length,
   async () => {
@@ -19,20 +19,22 @@ watch(
 )
 
 const toneClass = {
-  fake: 'text-red-400',
+  fake: 'text-danger',
   real: 'text-brand-green',
-  warn: 'text-secondary',
-  muted: 'text-secondary/70',
+  warn: 'text-amber-200',
+  muted: 'text-slate-200',
 }
 </script>
 
 <template>
-  <section class="flex flex-col overflow-hidden rounded-3xl border-2 border-back-secondary bg-black">
-    <header class="flex items-center justify-between border-b border-back-secondary px-5 py-3">
-      <h2 class="font-mono text-xs uppercase tracking-[0.2em] text-secondary/70">Live log</h2>
-      <span class="flex items-center gap-2 font-mono text-xs text-secondary/70">
-        <span :class="['size-2 rounded-full', listening ? 'animate-pulse bg-brand-green' : 'bg-secondary/40']" />
-        {{ listening ? 'live' : 'idle' }}
+  <section class="flex flex-col overflow-hidden rounded-3xl border border-white/20 bg-[#0d1118] shadow-inner">
+    <header class="flex items-center justify-between border-b border-white/15 px-5 py-3">
+      <h2 class="font-mono text-xs font-bold uppercase tracking-[0.2em] text-slate-200">
+        {{ t('dashboard.liveLog.title') }}
+      </h2>
+      <span class="flex items-center gap-2 font-mono text-xs font-semibold text-slate-200">
+        <span :class="['size-2 rounded-full', listening ? 'animate-pulse bg-brand-green' : 'bg-slate-400']" />
+        {{ listening ? t('dashboard.liveLog.live') : t('dashboard.liveLog.idle') }}
       </span>
     </header>
 
@@ -43,10 +45,10 @@ const toneClass = {
       aria-live="off"
       tabindex="0"
     >
-      <p v-if="!logs.length" class="text-secondary/60">Waiting for audio. Press start to begin.</p>
+      <p v-if="!logs.length" class="text-slate-300">{{ t('dashboard.liveLog.waiting') }}</p>
 
       <p v-for="log in logs" :key="log.id" class="whitespace-pre-wrap break-words">
-        <span class="text-secondary/40">[{{ log.time }}]</span>
+        <span class="text-slate-400">[{{ log.time }}]</span>
         <span :class="toneClass[log.tone] ?? toneClass.muted"> {{ log.text }}</span>
       </p>
     </div>

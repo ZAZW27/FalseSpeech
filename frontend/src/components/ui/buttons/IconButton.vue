@@ -16,7 +16,7 @@ defineEmits(['click'])
     type="button"
     :aria-label="label"
     :style="{ width: `${size}px`, height: `${size}px` }"
-    class="inline-flex items-center justify-center rounded-full border border-white/15 text-white transition hover:bg-white/10"
+    class="inline-flex cursor-pointer items-center justify-center rounded-full border border-white/25 bg-white/[0.04] text-white transition-all duration-200 hover:-translate-y-0.5 hover:border-brand-green/70 hover:bg-brand-green/15 hover:text-brand-green hover:shadow-[0_6px_18px_rgba(183,216,148,0.2)] active:translate-y-0"
     @click="$emit('click', $event)"
   >
     <Icon :name="icon" :size="iconSize" />

@@ -1,6 +1,7 @@
 <script setup>
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { authFetch } from '@/assets/js/api'
+import { useI18n } from '@/assets/js/i18n'
 
 const FORMATS = [
   { id: 'pdf', label: 'PDF' },
@@ -19,6 +20,7 @@ const props = defineProps({
 })
 
 const emit = defineEmits(['update:modelValue', 'downloaded'])
+const { t } = useI18n()
 
 const selectedFormat = ref('pdf')
 const isLoading = ref(false)
@@ -30,9 +32,14 @@ const currentFilename = ref('')
 
 const modalTitle = computed(() => {
   if (props.sessionIds && props.sessionIds.length) {
-    return `Export ${props.sessionIds.length} Selected Session${props.sessionIds.length === 1 ? '' : 's'}`
+    return t('history.exportModal.exportSelected', { count: props.sessionIds.length })
   }
-  return props.sessionId ? `Export ${props.sessionTitle || `Session #${props.sessionId}`}` : 'Export Detection Report'
+  if (props.sessionId) {
+    return t('history.exportModal.exportSingle', {
+      title: props.sessionTitle || t('history.item.sessionFallback', { id: props.sessionId }),
+    })
+  }
+  return t('history.exportModal.exportReport')
 })
 
 const revokePreviewUrl = () => {
@@ -85,7 +92,7 @@ const loadPreview = async () => {
       previewText.value = await blob.text()
     }
   } catch {
-    errorMessage.value = 'Could not generate preview. Please try again.'
+    errorMessage.value = t('history.exportModal.previewError')
   } finally {
     isLoading.value = false
   }
@@ -142,40 +149,38 @@ onBeforeUnmount(() => {
   <Teleport to="body">
     <div
       v-if="modelValue"
-      class="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-xs"
+      class="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs"
       role="dialog"
       aria-modal="true"
       :aria-label="modalTitle"
       @click.self="close"
     >
-      <div class="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-white/15 bg-back-prime shadow-2xl">
-        <!-- Minimal Google Docs-style Header -->
-        <div class="flex items-center justify-between border-b border-white/10 px-6 py-4">
+      <div class="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-white/20 bg-back-prime shadow-2xl">
+        <div class="flex items-center justify-between border-b border-white/15 px-6 py-4">
           <div>
-            <h2 class="text-base font-bold text-white">{{ modalTitle }}</h2>
-            <p class="mt-0.5 text-xs text-slate-400">Choose a format and preview your report before downloading.</p>
+            <h2 class="text-base font-extrabold text-white">{{ modalTitle }}</h2>
+            <p class="mt-0.5 text-xs text-slate-200">{{ t('history.exportModal.subtitle') }}</p>
           </div>
           <button
             type="button"
-            class="rounded-lg px-2.5 py-1 text-lg leading-none text-slate-400 transition hover:bg-white/10 hover:text-white"
-            aria-label="Close export modal"
+            class="cursor-pointer rounded-lg px-2.5 py-1 text-lg leading-none text-slate-200 transition hover:bg-white/10 hover:text-white"
+            :aria-label="t('common.close')"
             @click="close"
           >
             &times;
           </button>
         </div>
 
-        <!-- Clean Format Tabs (no icons) -->
-        <div class="flex flex-wrap items-center gap-1.5 border-b border-white/10 bg-[#1a202c]/70 px-6 py-3">
+        <div class="flex flex-wrap items-center gap-1.5 border-b border-white/15 bg-[#1a202c]/80 px-6 py-3">
           <button
             v-for="fmt in FORMATS"
             :key="fmt.id"
             type="button"
             :class="[
-              'rounded-lg px-3.5 py-1.5 text-xs font-semibold transition',
+              'cursor-pointer rounded-lg px-3.5 py-1.5 text-xs font-bold transition',
               selectedFormat === fmt.id
-                ? 'bg-white text-back-prime'
-                : 'text-slate-300 hover:bg-white/10 hover:text-white',
+                ? 'bg-gradient-to-r from-[#E0F8C7] to-[#B7D894] text-back-prime'
+                : 'text-slate-200 hover:bg-white/10 hover:text-white',
             ]"
             @click="selectedFormat = fmt.id"
           >
@@ -183,7 +188,6 @@ onBeforeUnmount(() => {
           </button>
         </div>
 
-        <!-- Live Preview Body -->
         <div class="flex-1 overflow-auto bg-[#151a24] p-5">
           <div v-if="isLoading" class="flex h-[56vh] flex-col gap-3">
             <div class="skeleton-shimmer h-10 w-1/3 rounded-lg" />
@@ -194,13 +198,13 @@ onBeforeUnmount(() => {
             v-else-if="errorMessage"
             class="flex h-[40vh] flex-col items-center justify-center gap-3 text-center"
           >
-            <p class="text-sm text-red-400">{{ errorMessage }}</p>
+            <p class="text-sm text-red-200">{{ errorMessage }}</p>
             <button
               type="button"
-              class="rounded-lg border border-white/15 bg-white/5 px-4 py-2 text-xs font-semibold text-white hover:bg-white/10"
+              class="cursor-pointer rounded-lg border border-white/20 bg-white/[0.06] px-4 py-2 text-xs font-bold text-white transition hover:bg-white/15"
               @click="loadPreview"
             >
-              Retry Preview
+              {{ t('history.exportModal.retryPreview') }}
             </button>
           </div>
 
@@ -208,33 +212,34 @@ onBeforeUnmount(() => {
             v-else-if="selectedFormat === 'pdf' && previewBlobUrl"
             :src="previewBlobUrl"
             title="PDF Export Preview"
-            class="h-[58vh] w-full rounded-xl border border-white/10 bg-white"
+            class="h-[58vh] w-full rounded-xl border border-white/15 bg-white"
           />
 
           <pre
             v-else
-            class="max-h-[58vh] overflow-auto rounded-xl border border-white/10 bg-[#0f141d] p-4 font-sans text-xs leading-relaxed text-slate-200 whitespace-pre-wrap break-words"
-          >{{ previewText || 'No data to preview.' }}</pre>
+            class="max-h-[58vh] overflow-auto rounded-xl border border-white/15 bg-[#0f141d] p-4 font-sans text-xs leading-relaxed text-slate-100 whitespace-pre-wrap break-words"
+          >{{ previewText || t('history.exportModal.noData') }}</pre>
         </div>
 
-        <!-- Simple Footer -->
-        <div class="flex flex-wrap items-center justify-between gap-3 border-t border-white/10 px-6 py-4">
-          <span class="truncate text-xs text-slate-400">{{ currentFilename || 'Preparing file...' }}</span>
+        <div class="flex flex-wrap items-center justify-between gap-3 border-t border-white/15 px-6 py-4">
+          <span class="truncate text-xs font-medium text-slate-200">
+            {{ currentFilename || t('history.exportModal.preparing') }}
+          </span>
           <div class="flex items-center gap-2.5">
             <button
               type="button"
-              class="rounded-xl border border-white/15 px-4 py-2 text-xs font-semibold text-slate-300 transition hover:bg-white/10 hover:text-white"
+              class="cursor-pointer rounded-xl border border-white/25 px-4 py-2 text-xs font-bold text-slate-200 transition hover:bg-white/10 hover:text-white"
               @click="close"
             >
-              Cancel
+              {{ t('common.cancel') }}
             </button>
             <button
               type="button"
               :disabled="isLoading || !currentBlob"
-              class="rounded-xl border border-brand-green/40 bg-[#2f6b5e] px-5 py-2 text-xs font-bold text-slate-100 transition hover:bg-[#387c6d] disabled:opacity-40"
+              class="cursor-pointer rounded-xl bg-gradient-to-r from-[#E0F8C7] via-[#c5e5a2] to-[#B7D894] px-5 py-2 text-xs font-extrabold text-back-prime shadow-xs transition hover:-translate-y-0.5 hover:brightness-108 disabled:pointer-events-none disabled:opacity-40"
               @click="downloadCurrent"
             >
-              Download {{ selectedFormat.toUpperCase() }}
+              {{ t('history.exportModal.downloadFmt', { fmt: selectedFormat.toUpperCase() }) }}
             </button>
           </div>
         </div>

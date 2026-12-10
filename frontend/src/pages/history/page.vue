@@ -2,6 +2,7 @@
 import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { authFetch, clearToken } from '@/assets/js/api'
+import { useI18n } from '@/assets/js/i18n'
 import { formatDateTime } from '@/assets/js/format'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import BaseButton from '@/components/ui/buttons/BaseButton.vue'
@@ -12,29 +13,30 @@ import ExportPreviewModal from '@/components/history/ExportPreviewModal.vue'
 
 const PAGE_SIZE = 10
 
-const verdictOptions = [
-  { value: 'all', label: 'All Verdicts' },
-  { value: 'real', label: 'Human Only (Real)' },
-  { value: 'fake', label: 'AI Voice (Fake)' },
-  { value: 'mixed', label: 'Mixed Risk' },
-  { value: 'has_fake', label: 'Any AI Flagged' },
-]
-
-const sourceOptions = [
-  { value: 'all', label: 'All Sources' },
-  { value: 'web', label: 'Web Live' },
-  { value: 'upload', label: 'Recorded Upload' },
-  { value: 'android', label: 'Android App' },
-]
-
-const sortOptions = [
-  { value: 'newest', label: 'Newest First' },
-  { value: 'oldest', label: 'Oldest First' },
-  { value: 'highest_risk', label: 'Highest AI Risk' },
-  { value: 'most_chunks', label: 'Most Chunks' },
-]
-
 const router = useRouter()
+const { t } = useI18n()
+
+const verdictOptions = computed(() => [
+  { value: 'all', label: t('history.verdictOptions.all') },
+  { value: 'real', label: t('history.verdictOptions.real') },
+  { value: 'fake', label: t('history.verdictOptions.fake') },
+  { value: 'mixed', label: t('history.verdictOptions.mixed') },
+  { value: 'has_fake', label: t('history.verdictOptions.has_fake') },
+])
+
+const sourceOptions = computed(() => [
+  { value: 'all', label: t('history.sourceOptions.all') },
+  { value: 'web', label: t('history.sourceOptions.web') },
+  { value: 'upload', label: t('history.sourceOptions.upload') },
+  { value: 'android', label: t('history.sourceOptions.android') },
+])
+
+const sortOptions = computed(() => [
+  { value: 'newest', label: t('history.sortOptions.newest') },
+  { value: 'oldest', label: t('history.sortOptions.oldest') },
+  { value: 'highest_risk', label: t('history.sortOptions.highest_risk') },
+  { value: 'most_chunks', label: t('history.sortOptions.most_chunks') },
+])
 
 const history = ref([])
 const isLoading = ref(true)
@@ -57,7 +59,7 @@ const selectedIds = reactive(new Set())
 const segmentsBySession = reactive({})
 const loadingSegmentsBySession = reactive({})
 
-// Google Docs-style Export Preview Modal state
+// Export Preview Modal state
 const exportModalOpen = ref(false)
 const exportSessionId = ref(null)
 const exportSessionIds = ref(null)
@@ -110,12 +112,12 @@ const shareSelectedSessions = async () => {
     batchShareUrl.value = fullUrl
     try {
       await navigator.clipboard.writeText(fullUrl)
-      showToast(`Copied share link for ${data.count} selected session(s).`)
+      showToast(t('history.toastBatchCopied', { count: data.count }))
     } catch {
-      showToast(`Generated share link for ${data.count} selected session(s).`)
+      showToast(t('history.toastBatchCreated', { count: data.count }))
     }
   } catch {
-    showToast('Could not create share link for selected sessions.')
+    showToast(t('history.toastBatchErr'))
   } finally {
     batchSharing.value = false
   }
@@ -146,7 +148,7 @@ const loadHistory = async () => {
     const data = await response.json()
     history.value = Array.isArray(data) ? data : []
   } catch {
-    errorMessage.value = 'Could not load your history. Please try again.'
+    errorMessage.value = t('history.loadError')
   } finally {
     isLoading.value = false
   }
@@ -319,10 +321,10 @@ const toggleExpandAllOnPage = () => {
 
 const rangeLabel = computed(() => {
   const total = filteredSessions.value.length
-  if (!total) return 'No sessions'
+  if (!total) return t('history.noSessions')
   const from = (page.value - 1) * PAGE_SIZE + 1
   const to = Math.min(total, page.value * PAGE_SIZE)
-  return `Showing ${from}-${to} of ${total} session${total === 1 ? '' : 's'}`
+  return t('history.showingRange', { from, to, total })
 })
 
 const goPrevious = () => {
@@ -343,9 +345,9 @@ const handleSaveMeta = async ({ sessionId, title, notes }) => {
     const updated = await res.json()
     const idx = history.value.findIndex((s) => s.session_id === sessionId)
     if (idx !== -1) history.value[idx] = { ...history.value[idx], ...updated }
-    showToast('Session label & HR notes saved.')
+    showToast(t('history.toastSaved'))
   } catch {
-    showToast('Could not save session notes. Please try again.')
+    showToast(t('history.toastSaveErr'))
   }
 }
 
@@ -357,9 +359,9 @@ const handleDeleteSession = async (sessionId) => {
     expandedIds.delete(sessionId)
     selectedIds.delete(sessionId)
     delete segmentsBySession[sessionId]
-    showToast(`Session #${sessionId} deleted.`)
+    showToast(t('history.toastDeleted', { id: sessionId }))
   } catch {
-    showToast('Could not delete session.')
+    showToast(t('history.toastDeleteErr'))
   }
 }
 
@@ -371,90 +373,89 @@ onMounted(loadHistory)
 </script>
 
 <template>
-  <AppLayout
-    title="Detection History"
-    subtitle="Review grouped listening sessions, inspect per-chunk detections, annotate candidate notes, and export HR reports."
-  >
+  <AppLayout :title="t('history.title')" :subtitle="t('history.subtitle')">
     <div class="flex flex-col gap-5">
-      <!-- Toast feedback -->
       <div
         v-if="toastMessage"
-        class="rounded-xl border border-white/15 bg-white/10 px-4 py-2.5 text-xs font-semibold text-white"
+        class="rounded-xl border border-brand-green/45 bg-brand-green/15 px-4 py-2.5 text-xs font-bold text-secondary"
         role="status"
       >
         {{ toastMessage }}
       </div>
 
-      <!-- Error -->
-      <div v-if="errorMessage" class="rounded-3xl border-2 border-red-400/30 bg-red-400/10 p-8 text-center" role="alert">
-        <p class="text-red-400">{{ errorMessage }}</p>
-        <BaseButton class="mt-5" @click="loadHistory">Try again</BaseButton>
+      <div
+        v-if="errorMessage"
+        class="rounded-3xl border border-red-400/40 bg-red-400/10 p-8 text-center"
+        role="alert"
+      >
+        <p class="text-red-200">{{ errorMessage }}</p>
+        <BaseButton class="mt-5" @click="loadHistory">{{ t('common.tryAgain') }}</BaseButton>
       </div>
 
-      <!-- Loading -->
       <PageSkeleton v-else-if="isLoading" variant="history" :show-header="false" />
 
-      <!-- Empty: no sessions yet -->
       <div
         v-else-if="!history.length"
-        class="flex flex-col items-center rounded-3xl border-2 border-back-secondary bg-back-secondary/40 px-6 py-16 text-center"
+        class="flex flex-col items-center rounded-3xl border border-white/15 bg-back-secondary/45 px-6 py-16 text-center"
       >
-        <p class="max-w-[360px] text-slate-300">No history found. Start listening to log your first session.</p>
-        <BaseButton to="/dashboard" class="mt-6">Start listening</BaseButton>
+        <p class="max-w-[360px] text-slate-200">{{ t('history.empty') }}</p>
+        <BaseButton to="/dashboard" class="mt-6">{{ t('history.startRecording') }}</BaseButton>
       </div>
 
       <template v-else>
-        <!-- HR KPI Overview Strip (Soft off-white numbers + neutral slate labels) -->
+        <!-- HR KPI Overview Strip -->
         <div class="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          <div class="rounded-2xl border-2 border-back-secondary bg-back-secondary/40 px-5 py-4">
-            <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Sessions Shown</p>
-            <p class="mt-1.5 text-2xl font-extrabold tabular-nums text-slate-100">{{ kpiSummary.totalSessions }}</p>
-            <p class="mt-0.5 text-xs text-slate-400">{{ kpiSummary.totalChunks }} analyzed chunks</p>
+          <div class="rounded-2xl border border-white/15 bg-gradient-to-b from-back-secondary/55 to-back-secondary/35 px-5 py-4">
+            <p class="text-[11px] font-bold uppercase tracking-wider text-slate-200">{{ t('history.kpi.sessionsShown') }}</p>
+            <p class="mt-1.5 text-2xl font-extrabold tabular-nums text-white">{{ kpiSummary.totalSessions }}</p>
+            <p class="mt-0.5 text-xs font-medium text-slate-200">
+              {{ t('history.kpi.analyzedChunks', { count: kpiSummary.totalChunks }) }}
+            </p>
           </div>
 
-          <div class="rounded-2xl border-2 border-back-secondary bg-back-secondary/40 px-5 py-4">
-            <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">AI Flagged Sessions</p>
-            <p class="mt-1.5 text-2xl font-extrabold tabular-nums text-slate-100">{{ kpiSummary.aiSessions }}</p>
-            <p class="mt-0.5 text-xs text-slate-400">{{ kpiSummary.fakeChunks }} suspicious chunk(s)</p>
+          <div class="rounded-2xl border border-white/15 bg-gradient-to-b from-back-secondary/55 to-back-secondary/35 px-5 py-4">
+            <p class="text-[11px] font-bold uppercase tracking-wider text-slate-200">{{ t('history.kpi.aiFlaggedSessions') }}</p>
+            <p class="mt-1.5 text-2xl font-extrabold tabular-nums text-danger">{{ kpiSummary.aiSessions }}</p>
+            <p class="mt-0.5 text-xs font-medium text-slate-200">
+              {{ t('history.kpi.suspiciousChunks', { count: kpiSummary.fakeChunks }) }}
+            </p>
           </div>
 
-          <div class="rounded-2xl border-2 border-back-secondary bg-back-secondary/40 px-5 py-4">
-            <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Human Verified</p>
-            <p class="mt-1.5 text-2xl font-extrabold tabular-nums text-slate-100">{{ kpiSummary.humanSessions }}</p>
-            <p class="mt-0.5 text-xs text-slate-400">Clean sessions with no AI flags</p>
+          <div class="rounded-2xl border border-white/15 bg-gradient-to-b from-back-secondary/55 to-back-secondary/35 px-5 py-4">
+            <p class="text-[11px] font-bold uppercase tracking-wider text-slate-200">{{ t('history.kpi.humanVerified') }}</p>
+            <p class="mt-1.5 text-2xl font-extrabold tabular-nums text-brand-green">{{ kpiSummary.humanSessions }}</p>
+            <p class="mt-0.5 text-xs font-medium text-slate-200">{{ t('history.kpi.cleanSessions') }}</p>
           </div>
 
-          <div class="rounded-2xl border-2 border-back-secondary bg-back-secondary/40 px-5 py-4">
-            <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Average AI Risk</p>
-            <p class="mt-1.5 text-2xl font-extrabold tabular-nums text-slate-100">{{ kpiSummary.avgRisk }}%</p>
-            <p class="mt-0.5 text-xs text-slate-400">Across current filtered view</p>
+          <div class="rounded-2xl border border-white/15 bg-gradient-to-b from-back-secondary/55 to-back-secondary/35 px-5 py-4">
+            <p class="text-[11px] font-bold uppercase tracking-wider text-slate-200">{{ t('history.kpi.avgAiRisk') }}</p>
+            <p class="mt-1.5 text-2xl font-extrabold tabular-nums text-white">{{ kpiSummary.avgRisk }}%</p>
+            <p class="mt-0.5 text-xs font-medium text-slate-200">{{ t('history.kpi.acrossFiltered') }}</p>
           </div>
         </div>
 
-        <!-- HR Search, Time-Range Filters & Single Export Modal Trigger -->
-        <section class="flex flex-col gap-4 rounded-3xl border-2 border-back-secondary bg-back-secondary/40 p-5">
-          <!-- Row 1: Search + Verdict + Source + Sort -->
+        <!-- Search, Time-Range Filters & Export Modal Trigger -->
+        <section class="flex flex-col gap-4 rounded-3xl border border-white/15 bg-back-secondary/45 p-5">
           <div class="grid gap-3 md:grid-cols-12">
             <div class="relative md:col-span-5">
-              <label for="history-search" class="sr-only">Search sessions</label>
-              <span class="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400">
+              <label for="history-search" class="sr-only">{{ t('history.searchPlaceholder') }}</label>
+              <span class="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-300">
                 <Icon name="search" :size="17" />
               </span>
               <input
                 id="history-search"
                 v-model="search"
                 type="search"
-                placeholder="Search candidate, HR notes, #ID, or date..."
-                class="h-11 w-full rounded-xl border border-white/15 bg-white/5 pl-10 pr-4 text-sm text-white placeholder:text-slate-400 focus:border-white/40 focus:outline-none"
+                :placeholder="t('history.searchPlaceholder')"
+                class="h-11 w-full rounded-xl border border-white/20 bg-white/[0.06] pl-10 pr-4 text-sm text-white placeholder:text-slate-400 focus:border-brand-green focus:outline-none"
               />
             </div>
 
             <div class="md:col-span-3">
-              <label for="history-verdict" class="sr-only">Filter by verdict</label>
               <select
                 id="history-verdict"
                 v-model="verdictFilter"
-                class="h-11 w-full rounded-xl border border-white/15 bg-back-prime px-3.5 text-sm text-white focus:border-white/40 focus:outline-none"
+                class="h-11 w-full rounded-xl border border-white/20 bg-back-prime px-3.5 text-sm font-medium text-white transition hover:border-brand-green/50 focus:border-brand-green focus:outline-none"
               >
                 <option v-for="option in verdictOptions" :key="option.value" :value="option.value">
                   {{ option.label }}
@@ -463,11 +464,10 @@ onMounted(loadHistory)
             </div>
 
             <div class="md:col-span-2">
-              <label for="history-source" class="sr-only">Filter by source</label>
               <select
                 id="history-source"
                 v-model="sourceFilter"
-                class="h-11 w-full rounded-xl border border-white/15 bg-back-prime px-3.5 text-sm text-white focus:border-white/40 focus:outline-none"
+                class="h-11 w-full rounded-xl border border-white/20 bg-back-prime px-3.5 text-sm font-medium text-white transition hover:border-brand-green/50 focus:border-brand-green focus:outline-none"
               >
                 <option v-for="option in sourceOptions" :key="option.value" :value="option.value">
                   {{ option.label }}
@@ -476,11 +476,10 @@ onMounted(loadHistory)
             </div>
 
             <div class="md:col-span-2">
-              <label for="history-sort" class="sr-only">Sort sessions</label>
               <select
                 id="history-sort"
                 v-model="sortBy"
-                class="h-11 w-full rounded-xl border border-white/15 bg-back-prime px-3.5 text-sm text-white focus:border-white/40 focus:outline-none"
+                class="h-11 w-full rounded-xl border border-white/20 bg-back-prime px-3.5 text-sm font-medium text-white transition hover:border-brand-green/50 focus:border-brand-green focus:outline-none"
               >
                 <option v-for="option in sortOptions" :key="option.value" :value="option.value">
                   {{ option.label }}
@@ -489,31 +488,30 @@ onMounted(loadHistory)
             </div>
           </div>
 
-          <!-- Row 2: Between Times (From / To) + Quick Presets + Clean Export Button -->
-          <div class="flex flex-col gap-3 border-t border-white/10 pt-3.5 lg:flex-row lg:items-end lg:justify-between">
+          <div class="flex flex-col gap-3 border-t border-white/15 pt-3.5 lg:flex-row lg:items-end lg:justify-between">
             <div class="flex flex-wrap items-end gap-3">
               <div>
-                <label for="history-start" class="block text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                  From Date &amp; Time
+                <label for="history-start" class="block text-[10px] font-bold uppercase tracking-wider text-slate-200">
+                  {{ t('history.fromDateTime') }}
                 </label>
                 <input
                   id="history-start"
                   v-model="startDate"
                   type="datetime-local"
-                  class="mt-1 h-10 rounded-xl border border-white/15 bg-back-prime px-3 text-xs text-white focus:border-white/40 focus:outline-none"
+                  class="mt-1 h-10 rounded-xl border border-white/20 bg-back-prime px-3 text-xs text-white focus:border-brand-green focus:outline-none"
                   @input="activePreset = 'custom'"
                 />
               </div>
 
               <div>
-                <label for="history-end" class="block text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                  To Date &amp; Time
+                <label for="history-end" class="block text-[10px] font-bold uppercase tracking-wider text-slate-200">
+                  {{ t('history.toDateTime') }}
                 </label>
                 <input
                   id="history-end"
                   v-model="endDate"
                   type="datetime-local"
-                  class="mt-1 h-10 rounded-xl border border-white/15 bg-back-prime px-3 text-xs text-white focus:border-white/40 focus:outline-none"
+                  class="mt-1 h-10 rounded-xl border border-white/20 bg-back-prime px-3 text-xs text-white focus:border-brand-green focus:outline-none"
                   @input="activePreset = 'custom'"
                 />
               </div>
@@ -521,18 +519,18 @@ onMounted(loadHistory)
               <div class="flex flex-wrap items-center gap-1.5">
                 <button
                   v-for="preset in [
-                    { id: 'all', label: 'All Time' },
-                    { id: 'today', label: 'Today' },
-                    { id: '7d', label: 'Last 7d' },
-                    { id: '30d', label: 'Last 30d' },
+                    { id: 'all', label: t('history.presets.all') },
+                    { id: 'today', label: t('history.presets.today') },
+                    { id: '7d', label: t('history.presets.d7') },
+                    { id: '30d', label: t('history.presets.d30') },
                   ]"
                   :key="preset.id"
                   type="button"
                   :class="[
-                    'h-10 rounded-xl border px-3 text-xs font-bold transition',
+                    'h-10 cursor-pointer rounded-xl border px-3 text-xs font-bold transition-all duration-200 hover:-translate-y-0.5',
                     activePreset === preset.id
-                      ? 'border-brand-green bg-gradient-to-r from-[#b7d894] via-[#c3e2a2] to-[#a7cb82] text-back-prime shadow-sm'
-                      : 'border-white/15 bg-white/5 text-slate-300 hover:border-white/30 hover:text-white',
+                      ? 'border-brand-green bg-gradient-to-r from-[#E0F8C7] to-[#B7D894] text-back-prime shadow-xs'
+                      : 'border-white/20 bg-white/[0.06] text-slate-200 hover:border-brand-green/55 hover:text-white',
                   ]"
                   @click="applyDatePreset(preset.id)"
                 >
@@ -542,37 +540,36 @@ onMounted(loadHistory)
                 <button
                   v-if="hasActiveFilters"
                   type="button"
-                  class="h-10 rounded-xl border border-white/15 bg-white/5 px-3 text-xs font-semibold text-slate-300 transition hover:bg-white/15 hover:text-white"
+                  class="h-10 cursor-pointer rounded-xl border border-white/25 bg-white/[0.06] px-3 text-xs font-bold text-slate-200 transition hover:bg-white/15 hover:text-white"
                   @click="clearFilters"
                 >
-                  Reset
+                  {{ t('common.reset') }}
                 </button>
               </div>
             </div>
 
-            <!-- Single clean Export button (prime green gradient -> opens preview modal) -->
             <div class="flex items-center">
               <button
                 type="button"
                 :disabled="!filteredSessions.length"
-                class="h-10 rounded-xl bg-gradient-to-r from-[#b7d894] via-[#c3e2a2] to-[#a7cb82] px-5 text-xs font-bold text-back-prime shadow-sm transition hover:brightness-105 disabled:opacity-40"
+                class="h-10 cursor-pointer rounded-xl bg-gradient-to-r from-[#E0F8C7] via-[#c5e5a2] to-[#B7D894] px-5 text-xs font-extrabold text-back-prime shadow-[0_6px_18px_rgba(183,216,148,0.28)] transition-all duration-200 hover:-translate-y-0.5 hover:brightness-108 hover:shadow-[0_10px_24px_rgba(183,216,148,0.45)] disabled:pointer-events-none disabled:opacity-40"
                 @click="openExportModal()"
               >
-                Export Report
+                {{ t('history.exportReport') }}
               </button>
             </div>
           </div>
         </section>
 
-        <!-- List Header + Select All + Bulk Actions + Expand/Collapse All -->
+        <!-- List Header + Bulk Actions -->
         <div v-if="filteredSessions.length" class="flex flex-wrap items-center justify-between gap-3 px-1">
           <div class="flex flex-wrap items-center gap-3">
-            <label class="relative inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-slate-200">
+            <label class="relative inline-flex cursor-pointer items-center gap-2 text-xs font-bold text-slate-100">
               <span class="relative flex items-center">
                 <input
                   type="checkbox"
                   :checked="allPageSelected"
-                  class="peer size-4 cursor-pointer appearance-none rounded border-2 border-white/35 bg-back-prime transition hover:border-white/60 checked:border-brand-green checked:bg-brand-green"
+                  class="peer size-4 cursor-pointer appearance-none rounded border-2 border-white/40 bg-back-prime transition hover:border-brand-green checked:border-brand-green checked:bg-brand-green"
                   @change="toggleSelectAllOnPage"
                 />
                 <svg
@@ -588,68 +585,66 @@ onMounted(loadHistory)
                   <path d="M2.5 6.5L5 9L9.5 3.5" />
                 </svg>
               </span>
-              <span>Select all on page</span>
+              <span>{{ t('history.selectAllPage') }}</span>
             </label>
 
             <template v-if="selectedIds.size > 0">
-              <span class="rounded-full border border-white/15 bg-white/10 px-2.5 py-0.5 text-[11px] font-bold text-slate-100">
-                {{ selectedIds.size }} selected
+              <span class="rounded-full border border-brand-green/50 bg-brand-green/15 px-2.5 py-0.5 text-[11px] font-bold text-secondary">
+                {{ t('history.selectedCount', { count: selectedIds.size }) }}
               </span>
               <button
                 type="button"
-                class="rounded-lg bg-gradient-to-r from-[#b7d894] via-[#c3e2a2] to-[#a7cb82] px-3 py-1.5 text-xs font-bold text-back-prime shadow-sm transition hover:brightness-105"
+                class="cursor-pointer rounded-lg bg-gradient-to-r from-[#E0F8C7] to-[#B7D894] px-3 py-1.5 text-xs font-extrabold text-back-prime shadow-xs transition hover:-translate-y-0.5 hover:brightness-108"
                 @click="exportSelectedSessions"
               >
-                Export Selected
+                {{ t('history.exportSelected') }}
               </button>
               <button
                 type="button"
                 :disabled="batchSharing"
-                class="rounded-lg border border-white/15 bg-white/10 px-3 py-1.5 text-xs font-semibold text-slate-100 transition hover:bg-white/20 disabled:opacity-45"
+                class="cursor-pointer rounded-lg border border-white/25 bg-white/10 px-3 py-1.5 text-xs font-bold text-white transition hover:-translate-y-0.5 hover:bg-white/20 disabled:opacity-45"
                 @click="shareSelectedSessions"
               >
-                {{ batchSharing ? 'Signing...' : 'Share Selected' }}
+                {{ batchSharing ? t('history.signing') : t('history.shareSelected') }}
               </button>
               <a
                 v-if="batchShareUrl"
                 :href="batchShareUrl"
                 target="_blank"
                 rel="noopener noreferrer"
-                class="rounded-lg border border-white/15 bg-white/5 px-2.5 py-1.5 text-xs font-semibold text-slate-100 transition hover:bg-white/15"
+                class="rounded-lg border border-white/25 bg-white/[0.06] px-2.5 py-1.5 text-xs font-bold text-white transition hover:bg-white/15"
               >
-                Open Link
+                {{ t('history.openLink') }}
               </a>
               <button
                 type="button"
-                class="text-xs font-semibold text-slate-400 transition hover:text-slate-100"
+                class="cursor-pointer text-xs font-bold text-slate-200 transition hover:text-white"
                 @click="clearSelection"
               >
-                Clear
+                {{ t('common.clear') }}
               </button>
             </template>
-            <p v-else class="hidden text-xs text-slate-400 sm:block">
-              Check sessions to export or share them together, or click any row to inspect chunks.
+            <p v-else class="hidden text-xs font-medium text-slate-200 sm:block">
+              {{ t('history.selectHint') }}
             </p>
           </div>
 
           <button
             type="button"
-            class="shrink-0 rounded-lg border border-white/15 bg-white/5 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-white/15"
+            class="shrink-0 cursor-pointer rounded-lg border border-white/25 bg-white/[0.06] px-3 py-1.5 text-xs font-bold text-white transition hover:-translate-y-0.5 hover:border-brand-green/55 hover:bg-white/15"
             @click="toggleExpandAllOnPage"
           >
-            {{ allPageExpanded ? 'Collapse All' : 'Expand All' }}
+            {{ allPageExpanded ? t('history.collapseAll') : t('history.expandAll') }}
           </button>
         </div>
 
-        <!-- No match for filters -->
         <p
           v-if="!filteredSessions.length"
-          class="rounded-3xl border-2 border-back-secondary bg-back-secondary/40 px-6 py-12 text-center text-sm text-slate-400"
+          class="rounded-3xl border border-white/15 bg-back-secondary/45 px-6 py-12 text-center text-sm text-slate-200"
         >
-          No sessions match your current filters.
+          {{ t('history.noMatch') }}
         </p>
 
-        <!-- Session Dropdown List -->
         <div v-else class="flex flex-col gap-3">
           <HistorySessionItem
             v-for="session in pageSessions"
@@ -669,24 +664,29 @@ onMounted(loadHistory)
 
         <!-- Pagination -->
         <div class="flex flex-col items-center justify-between gap-4 sm:flex-row">
-          <p class="text-sm text-slate-400">{{ rangeLabel }}</p>
+          <p class="text-sm font-medium text-slate-200">{{ rangeLabel }}</p>
           <div class="flex items-center gap-3">
-            <BaseButton variant="outlineLight" size="sm" :disabled="page <= 1" @click="goPrevious">Previous</BaseButton>
-            <span class="text-sm text-slate-400">Page {{ page }} of {{ totalPages }}</span>
-            <BaseButton variant="outlineLight" size="sm" :disabled="page >= totalPages" @click="goNext">Next</BaseButton>
+            <BaseButton variant="outlineLight" size="sm" :disabled="page <= 1" @click="goPrevious">
+              {{ t('history.previous') }}
+            </BaseButton>
+            <span class="text-sm font-semibold text-slate-200">
+              {{ t('history.pageOf', { page, total: totalPages }) }}
+            </span>
+            <BaseButton variant="outlineLight" size="sm" :disabled="page >= totalPages" @click="goNext">
+              {{ t('history.next') }}
+            </BaseButton>
           </div>
         </div>
       </template>
     </div>
 
-    <!-- Google Docs-style Floating Export & Live Preview Modal -->
     <ExportPreviewModal
       v-model="exportModalOpen"
       :session-id="exportSessionId"
       :session-ids="exportSessionIds"
       :session-title="exportSessionTitle"
       :filters="activeExportFilters"
-      @downloaded="(file) => showToast(`Downloaded ${file}`)"
+      @downloaded="(file) => showToast(t('history.toastDownloaded', { file }))"
     />
   </AppLayout>
 </template>

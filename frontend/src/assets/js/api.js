@@ -42,11 +42,22 @@ export const getToken = () => {
 }
 
 // fetch() with the JWT attached. Callers handle 401 themselves.
-export const authFetch = (path, options = {}) =>
-  fetch(`${API_BASE}${path}`, {
+// Automatically attaches Content-Type: application/json when body is a serialized string
+// (leaving FormData / Blob / ArrayBuffer untouched so multipart boundaries work).
+export const authFetch = (path, options = {}) => {
+  const rawHeaders = { ...(options.headers ?? {}) }
+  const hasContentType = Object.keys(rawHeaders).some(
+    (k) => k.toLowerCase() === 'content-type',
+  )
+  if (typeof options.body === 'string' && !hasContentType) {
+    rawHeaders['Content-Type'] = 'application/json'
+  }
+
+  return fetch(`${API_BASE}${path}`, {
     ...options,
     headers: {
-      ...(options.headers ?? {}),
+      ...rawHeaders,
       Authorization: `Bearer ${getToken()}`,
     },
   })
+}

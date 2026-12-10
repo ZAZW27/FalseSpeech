@@ -2,6 +2,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { authFetch } from '@/assets/js/api'
+import { useI18n } from '@/assets/js/i18n'
 import { summarizeHistory } from '@/assets/js/historyStats'
 import { useAudioCapture } from '@/assets/js/useAudioCapture'
 import { useSpikeAlert } from '@/assets/js/useSpikeAlert'
@@ -18,7 +19,6 @@ import DashboardTutorial from '@/components/dashboard/DashboardTutorial.vue'
 import RecordedAudioUploader from '@/components/dashboard/RecordedAudioUploader.vue'
 import Icon from '@/components/ui/icons/Icon.vue'
 
-// Scenario B: paid users get everything. user comes from AppLayout (GET /api/users/me).
 const props = defineProps({
   user: { type: Object, required: true },
   updateQuota: { type: Function, required: true },
@@ -26,9 +26,15 @@ const props = defineProps({
 
 const route = useRoute()
 const router = useRouter()
+const { t } = useI18n()
 
 const {
   isListening,
+  isAnalyzingChunk,
+  activeRecordingChunk,
+  chunkElapsedSec,
+  chunkProgressPct,
+  lastChunkBytes,
   currentResult,
   liveLogs,
   history: liveHistory,
@@ -61,6 +67,7 @@ const {
 } = useSpikeAlert()
 
 const probeOpen = ref(false)
+const isUploadAnalyzing = ref(false)
 const inputSourceTab = ref(
   (() => {
     try {
@@ -120,7 +127,15 @@ const onUploadChunkResult = (c) => {
   const label = fake >= 0.7 ? 'FAKE' : real >= 0.7 ? 'REAL' : 'UNCERTAIN'
   const tone = label === 'FAKE' ? 'fake' : label === 'REAL' ? 'real' : 'uncertain'
 
-  uploadVerdict.value = { label, tone, fake, real, silent: false, size: Math.round((c.duration_s || 0) * 32000), segmentIndex: c.chunk_index }
+  uploadVerdict.value = {
+    label,
+    tone,
+    fake,
+    real,
+    silent: false,
+    size: Math.round((c.duration_s || 0) * 32000),
+    segmentIndex: c.chunk_index,
+  }
   liveLogs.value.push({
     id: Date.now() + Math.random(),
     time: new Date().toLocaleTimeString(),
@@ -158,9 +173,10 @@ const loadSavedHistory = async () => {
 
 const summary = computed(() => summarizeHistory(savedHistory.value))
 const toggle = () => (isListening.value ? stopCapture() : startCapture())
-const buttonText = computed(() => (isListening.value ? 'Stop listening' : 'Start listening'))
+const buttonText = computed(() =>
+  isListening.value ? t('dashboard.stopRecording') : t('dashboard.startRecording'),
+)
 
-// A finished session is saved on the server, so reload the saved history when it stops.
 watch(isListening, (now, before) => {
   if (!now) resetStreak()
   if (before && !now) loadSavedHistory()
@@ -181,23 +197,23 @@ onMounted(() => {
 
 <template>
   <div class="flex flex-col gap-5">
-    <!-- UC-12: Dedicated red Fair Usage Policy (FUP) alert banner for Lifetime users -->
+    <!-- UC-12: Fair Usage Policy (FUP) alert banner for Lifetime users -->
     <div
       v-if="fairUsageExceeded"
       class="flex flex-col gap-1 rounded-2xl border-2 border-red-500/60 bg-red-500/15 px-5 py-4 text-red-200 shadow-lg"
       role="alert"
     >
-      <p class="text-sm font-bold uppercase tracking-wider text-red-400">
-        Fair Usage Policy (12-Hour Daily Limit Reached)
+      <p class="text-sm font-bold uppercase tracking-wider text-red-300">
+        {{ t('dashboard.fupTitle') }}
       </p>
-      <p class="text-sm text-red-200/90">
-        {{ errorMessage || 'Lifetime accounts are limited to 12 hours (43,200 seconds) of continuous listening per day. Your quota will automatically reset at midnight UTC.' }}
+      <p class="text-sm text-red-100">
+        {{ errorMessage || t('dashboard.fupBody') }}
       </p>
     </div>
 
     <p
       v-else-if="errorMessage"
-      class="rounded-xl border border-red-400/30 bg-red-400/10 px-4 py-3 text-sm text-red-400"
+      class="rounded-xl border border-red-400/40 bg-red-400/10 px-4 py-3 text-sm font-medium text-red-200"
       role="alert"
     >
       {{ errorMessage }}
@@ -205,18 +221,20 @@ onMounted(() => {
 
     <!-- Top row: controls on the left, result and developer log on the right -->
     <div class="grid gap-5 xl:grid-cols-12">
-      <section class="flex min-w-0 flex-col gap-5 rounded-3xl border-2 border-back-secondary bg-back-secondary/40 p-6 xl:col-span-5">
+      <section
+        class="flex min-w-0 flex-col gap-5 rounded-3xl border border-white/15 bg-gradient-to-b from-back-secondary/55 to-back-secondary/35 p-6 shadow-[0_14px_34px_rgba(0,0,0,0.25)] xl:col-span-5"
+      >
         <!-- Top-left Live / Recorded mode switch with sliding indicator icons -->
         <div class="flex items-center justify-between gap-2">
-          <div data-tour="source-toggle" class="inline-flex rounded-xl border border-white/15 bg-back-prime/80 p-1 text-xs">
+          <div data-tour="source-toggle" class="inline-flex rounded-xl border border-white/20 bg-back-prime/85 p-1 text-xs">
             <button
               type="button"
               :disabled="isListening"
               :class="[
-                'inline-flex items-center overflow-hidden rounded-lg px-3 py-1.5 font-semibold transition-all duration-300 disabled:opacity-45',
+                'inline-flex cursor-pointer items-center overflow-hidden rounded-lg px-3 py-1.5 font-semibold transition-all duration-200 disabled:opacity-45',
                 inputSourceTab === 'live'
-                  ? 'bg-white/15 text-slate-100 shadow-inner'
-                  : 'text-slate-400 hover:text-slate-200',
+                  ? 'bg-white/15 text-white shadow-inner'
+                  : 'text-slate-300 hover:bg-white/[0.06] hover:text-white',
               ]"
               @click="switchInputTab('live')"
             >
@@ -227,19 +245,19 @@ onMounted(() => {
                 ]"
                 aria-hidden="true"
               >
-                <span class="size-2 rounded-full bg-red-500 shadow-[0_0_8px_rgba(239,68,68,0.85)]" />
+                <span class="size-2 rounded-full bg-danger shadow-[0_0_8px_rgba(255,150,161,0.9)]" />
               </span>
-              <span>Live</span>
+              <span>{{ t('dashboard.liveTab') }}</span>
             </button>
 
             <button
               type="button"
               :disabled="isListening"
               :class="[
-                'inline-flex items-center overflow-hidden rounded-lg px-3 py-1.5 font-semibold transition-all duration-300 disabled:opacity-45',
+                'inline-flex cursor-pointer items-center overflow-hidden rounded-lg px-3 py-1.5 font-semibold transition-all duration-200 disabled:opacity-45',
                 inputSourceTab === 'recorded'
-                  ? 'bg-white/15 text-slate-100 shadow-inner'
-                  : 'text-slate-400 hover:text-slate-200',
+                  ? 'bg-white/15 text-white shadow-inner'
+                  : 'text-slate-300 hover:bg-white/[0.06] hover:text-white',
               ]"
               @click="switchInputTab('recorded')"
             >
@@ -252,11 +270,11 @@ onMounted(() => {
               >
                 <Icon name="play" :size="11" class="text-brand-green" />
               </span>
-              <span>Recorded</span>
+              <span>{{ t('dashboard.recordedTab') }}</span>
             </button>
           </div>
-          <span class="text-[11px] text-slate-400">
-            {{ inputSourceTab === 'live' ? 'Real-time stream' : 'Upload & split speakers' }}
+          <span class="text-xs font-medium text-slate-200">
+            {{ inputSourceTab === 'live' ? t('dashboard.liveHint') : t('dashboard.recordedHint') }}
           </span>
         </div>
 
@@ -265,15 +283,15 @@ onMounted(() => {
             <PlayButton size="sm" :playing="isListening" :pulse="isListening" :label="buttonText" @click="toggle" />
             <div class="min-w-0 flex-1">
               <div class="flex items-center justify-between gap-2">
-                <p class="text-sm font-semibold">{{ buttonText }}</p>
+                <p class="text-sm font-bold text-white">{{ buttonText }}</p>
                 <button
                   data-tour="auto-detect"
                   type="button"
                   :disabled="isListening"
-                  class="rounded-lg border border-brand-green/50 bg-[#2f6b5e]/80 px-2.5 py-1 text-[11px] font-bold text-white transition hover:bg-[#2f6b5e] disabled:opacity-40"
+                  class="cursor-pointer rounded-lg border border-brand-green/60 bg-[#2f6b5e] px-3 py-1 text-xs font-bold text-white shadow-xs transition-all duration-200 hover:-translate-y-0.5 hover:border-brand-green hover:bg-[#387d6e] hover:shadow-[0_6px_16px_rgba(47,107,94,0.45)] disabled:pointer-events-none disabled:opacity-40"
                   @click="probeOpen = true"
                 >
-                  Auto-Detect
+                  {{ t('dashboard.autoDetect') }}
                 </button>
               </div>
               <VolumeMeter :volume="volume" class="mt-3" />
@@ -296,6 +314,7 @@ onMounted(() => {
           v-else
           v-model:chunk-size="chunkSize"
           :disabled="isListening"
+          @analyzing-change="isUploadAnalyzing = $event"
           @chunk-result="onUploadChunkResult"
           @session-complete="onUploadSessionComplete"
           @log="onUploadLog"
@@ -314,43 +333,49 @@ onMounted(() => {
       <div class="flex flex-col xl:col-span-7">
         <section
           data-tour="verdict-panel"
-          class="relative flex flex-1 flex-col justify-center rounded-3xl border-2 border-back-secondary bg-gradient-to-br from-back-secondary to-back-prime px-6 py-8 transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]"
+          class="relative flex flex-1 flex-col justify-center rounded-3xl border border-white/15 bg-gradient-to-br from-back-secondary via-[#293246] to-back-prime px-6 pb-8 pt-14 shadow-[0_14px_34px_rgba(0,0,0,0.28)] transition-all duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] sm:pt-12"
         >
-          <div class="absolute right-4 top-4 flex items-center gap-2">
+          <div class="absolute right-4 top-4 flex flex-wrap items-center justify-end gap-2">
             <button
               v-if="alertsSupported"
               data-tour="alerts-toggle"
               type="button"
-              :title="alertsEnabled ? 'Desktop alert enabled (fires after 2 consecutive AI spikes)' : 'Enable desktop alerts when AI voice is detected in background'"
+              :title="alertsEnabled ? t('dashboard.alertsOnTitle') : t('dashboard.alertsOffTitle')"
               :class="[
-                'inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition',
+                'inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-semibold transition-all duration-200 hover:-translate-y-0.5',
                 alertsEnabled
-                  ? 'border-brand-green/50 bg-brand-green/15 text-slate-100 hover:bg-brand-green/25'
-                  : 'border-white/15 bg-back-prime/70 text-slate-300 hover:border-white/35 hover:text-slate-100',
+                  ? 'border-brand-green/65 bg-brand-green/20 text-white hover:bg-brand-green/30'
+                  : 'border-white/25 bg-back-prime/80 text-slate-200 hover:border-brand-green/55 hover:text-white',
               ]"
               @click="toggleAlerts"
             >
-              <span :class="['size-1.5 rounded-full', alertsEnabled ? 'bg-brand-green' : 'bg-slate-500']" />
-              <span>{{ alertsEnabled ? 'Alerts: ON' : 'Alerts: OFF' }}</span>
+              <span :class="['size-1.5 rounded-full', alertsEnabled ? 'bg-brand-green' : 'bg-slate-400']" />
+              <span>{{ alertsEnabled ? t('dashboard.alertsOn') : t('dashboard.alertsOff') }}</span>
             </button>
 
             <button
               data-tour="terminal-toggle"
               type="button"
-              class="rounded-lg border border-white/15 bg-back-prime/70 px-2.5 py-1 font-mono text-[11px] font-semibold text-secondary/80 transition hover:border-brand-green/60 hover:text-brand-green"
+              class="cursor-pointer rounded-lg border border-white/25 bg-back-prime/80 px-2.5 py-1 font-mono text-xs font-semibold text-slate-200 transition-all duration-200 hover:-translate-y-0.5 hover:border-brand-green/65 hover:bg-brand-green/15 hover:text-secondary"
               @click="toggleTerminal"
             >
-              {{ showTerminal ? 'Hide Terminal' : 'Show Terminal' }}
+              {{ showTerminal ? t('dashboard.hideTerminal') : t('dashboard.showTerminal') }}
             </button>
           </div>
 
-          <p v-if="alertNotice" class="mb-2 text-center text-[11px] text-amber-300" role="status">
+          <p v-if="alertNotice" class="mb-2 text-center text-xs font-medium text-amber-200" role="status">
             {{ alertNotice }}
           </p>
 
           <VerdictDisplay
             :result="displayedResult"
             :listening="isListening"
+            :analyzing="isAnalyzingChunk || isUploadAnalyzing"
+            :active-chunk="activeRecordingChunk"
+            :chunk-elapsed="chunkElapsedSec"
+            :chunk-total="chunkSize"
+            :chunk-progress="chunkProgressPct"
+            :last-chunk-bytes="lastChunkBytes"
             :status-text="statusText"
             :status-warn="statusWarn"
           />
@@ -360,7 +385,7 @@ onMounted(() => {
         <div
           :class="[
             'grid transition-[grid-template-rows,margin-top,opacity] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]',
-            showTerminal ? 'mt-5 grid-rows-[1fr] opacity-100' : 'mt-0 grid-rows-[0fr] opacity-0 pointer-events-none',
+            showTerminal ? 'mt-5 grid-rows-[1fr] opacity-100' : 'pointer-events-none mt-0 grid-rows-[0fr] opacity-0',
           ]"
         >
           <div class="overflow-hidden">

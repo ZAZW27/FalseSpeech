@@ -1,8 +1,9 @@
 <script setup>
-import { onMounted, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { inject, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { plans } from '@/assets/data/plans'
 import { authFetch, clearToken } from '@/assets/js/api'
+import { useI18n } from '@/assets/js/i18n'
 import { formatDateTime, formatDuration, toPercent } from '@/assets/js/format'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import PricingCard from '@/components/ui/cards/PricingCard.vue'
@@ -10,28 +11,36 @@ import BaseButton from '@/components/ui/buttons/BaseButton.vue'
 import BaseModal from '@/components/ui/modals/BaseModal.vue'
 import PageSkeleton from '@/components/ui/skeletons/PageSkeleton.vue'
 
+const route = useRoute()
 const router = useRouter()
+const { t } = useI18n()
+const injectedUser = inject('appUser', ref(null))
 
-// Lowest to highest. Used to decide between "Upgrade" and "Downgrade".
 const TIER_RANK = { free: 0, pro: 1, pro_max: 2, lifetime: 3 }
-
-// plans.js uses "pro-max", the API uses "pro_max".
 const toTier = (planId) => planId.replace('-', '_')
 
 const upgradingTier = ref('')
 const errorMessage = ref('')
 const noticeMessage = ref('')
 
-const tierLabel = (tier) => plans.find((plan) => toTier(plan.id) === tier)?.name ?? tier
+const tierLabel = (tier) => plans.value.find((plan) => toTier(plan.id) === tier)?.name ?? tier
 
 const actionFor = (user, plan) => {
   const tier = toTier(plan.id)
-  if (tier === user.tier) return { label: 'Current Plan', disabled: true, isUpgrade: false }
+  if (tier === user.tier) {
+    return { label: t('pricing.currentPlan'), variant: 'outlineLight', disabled: true, isUpgrade: false }
+  }
   const isUpgrade = (TIER_RANK[tier] ?? 0) > (TIER_RANK[user.tier] ?? 0)
-  return { label: isUpgrade ? 'Upgrade' : 'Downgrade', disabled: false, isUpgrade }
+  return {
+    label: isUpgrade
+      ? t('pricing.upgradeTo', { plan: plan.name })
+      : t('pricing.downgradeTo', { plan: plan.name }),
+    variant: isUpgrade ? 'primary' : 'outlineLight',
+    disabled: false,
+    isUpgrade,
+  }
 }
 
-// Reads the error text from a failed response. FastAPI uses a string for "detail".
 const readError = async (response) => {
   const body = await response.json().catch(() => ({}))
   return typeof body.detail === 'string' ? body.detail : `Request failed with status ${response.status}`
@@ -42,7 +51,7 @@ const handleUnauthorized = () => {
   router.replace('/login')
 }
 
-// ---------- Upgrade (opens checkout modal with Current Plan Credit + Balance / Midtrans) ----------
+// ---------- Upgrade ----------
 const TIER_PRICE = { free: 0, pro: 49000, pro_max: 99000, lifetime: 2499000 }
 const upgradePlan = ref(null)
 const upgradeOpen = ref(false)
@@ -79,7 +88,6 @@ const closeUpgrade = () => {
   upgradeOpen.value = false
 }
 
-// POST /api/subscription/upgrade -> { payment_url } OR { paid_with_balance: true }
 const confirmUpgrade = async (paymentMethod, refresh) => {
   if (!upgradePlan.value || upgradingTier.value) return
   const targetTier = toTier(upgradePlan.value.id)
@@ -100,7 +108,10 @@ const confirmUpgrade = async (paymentMethod, refresh) => {
 
     const data = await response.json()
     if (data.paid_with_balance) {
-      noticeMessage.value = `Upgraded to ${upgradePlan.value.name} using your balance (${formatRupiah(data.balance_used_idr)}).`
+      noticeMessage.value = t('plan.upgradedWithBalance', {
+        name: upgradePlan.value.name,
+        amount: formatRupiah(data.balance_used_idr),
+      })
       upgradeOpen.value = false
       upgradingTier.value = ''
       await Promise.all([refresh(), loadPayments()])
@@ -112,13 +123,13 @@ const confirmUpgrade = async (paymentMethod, refresh) => {
     } catch {}
     window.location.href = data.payment_url
   } catch (error) {
-    upgradeError.value = `Could not complete checkout. ${error.message}`
+    upgradeError.value = error.message
     upgradingTier.value = ''
   }
 }
 
-// ---------- Downgrade (confirm first, then POST /api/subscription/downgrade) ----------
-const downgradePlan = ref(null) // the plan the user wants to move to, null when the dialog is closed
+// ---------- Downgrade ----------
+const downgradePlan = ref(null)
 const downgradeOpen = ref(false)
 const isDowngrading = ref(false)
 const downgradeError = ref('')
@@ -136,7 +147,6 @@ const closeDowngrade = () => {
   downgradeOpen.value = false
 }
 
-// refresh comes from AppLayout and reloads GET /api/users/me.
 const confirmDowngrade = async (refresh) => {
   if (!downgradePlan.value || isDowngrading.value) return
   isDowngrading.value = true
@@ -156,20 +166,23 @@ const confirmDowngrade = async (refresh) => {
     const comp = Number(result?.compensation_idr) || 0
     noticeMessage.value =
       comp > 0
-        ? `Your plan is now ${downgradePlan.value.name}. ${formatRupiah(comp)} has been credited to your balance.`
-        : `Your plan is now ${downgradePlan.value.name}.`
+        ? t('plan.downgradedWithCredit', {
+            name: downgradePlan.value.name,
+            amount: formatRupiah(comp),
+          })
+        : t('plan.downgradedPlain', { name: downgradePlan.value.name })
     downgradeOpen.value = false
     await Promise.all([refresh(), loadPayments()])
   } catch (error) {
-    downgradeError.value = error.message === 'Failed to fetch'
-      ? 'Cannot reach the server. Please check your connection.'
-      : error.message
+    downgradeError.value =
+      error.message === 'Failed to fetch' ? t('auth.errServerUnreachable') : error.message
   } finally {
     isDowngrading.value = false
   }
 }
 
 const handleAction = (plan, action) => {
+  if (action.disabled) return
   if (action.isUpgrade) {
     askUpgrade(plan)
     return
@@ -177,9 +190,27 @@ const handleAction = (plan, action) => {
   askDowngrade(plan)
 }
 
+// Pre-open Upgrade or Downgrade modal when routed from Landing Page (/plan?tier=pro-max)
+const consumeQueryTier = (user) => {
+  const qTier = String(route.query.tier || '').trim()
+  if (!qTier || !user?.tier) return
+  const matched = plans.value.find((p) => p.id === qTier || toTier(p.id) === qTier)
+  router.replace({ path: '/plan', query: {} })
+  if (!matched) return
+  const act = actionFor(user, matched)
+  if (!act.disabled) handleAction(matched, act)
+}
+
+watch(
+  [injectedUser, () => route.query.tier],
+  ([u]) => {
+    if (u && route.query.tier) consumeQueryTier(u)
+  },
+  { immediate: true },
+)
+
 // ---------- Payment history ----------
-// GET /api/billing/history -> [{ invoice_id, order_id, amount_idr, status, issued_at, paid_at, tier }]
-const payments = ref([])
+const rawPayments = ref([])
 const historyLoading = ref(true)
 const historyError = ref('')
 
@@ -196,38 +227,45 @@ const loadPayments = async () => {
     if (!response.ok) throw new Error(`Request failed with status ${response.status}`)
 
     const data = await response.json()
-    payments.value = (Array.isArray(data) ? data : []).map((item) => {
-      const isDowngrade = item.status === 'downgrade'
-      const isPending = item.status === 'pending'
-      return {
-        id: item.invoice_id,
-        orderId: item.order_id,
-        date: formatDateTime(item.paid_at ?? item.issued_at),
-        description: isDowngrade
-          ? `Downgrade to ${tierLabel(item.tier)}`
-          : `${tierLabel(item.tier)} plan`,
-        amount: isDowngrade
-          ? `+${formatRupiah(item.amount_idr)}`
-          : formatRupiah(item.amount_idr),
-        paymentUrl: item.payment_url || null,
-        status: isDowngrade
-          ? 'Credited'
-          : isPending
-            ? 'Pending'
-            : item.status === 'success'
-              ? 'Paid'
-              : 'Failed',
-      }
-    })
+    rawPayments.value = Array.isArray(data) ? data : []
   } catch {
-    historyError.value = 'Could not load your payment history.'
+    historyError.value = t('plan.historyError')
   } finally {
     historyLoading.value = false
   }
 }
 
-// GET /api/billing/invoice/{order_id} returns HTML. It needs the JWT, so a plain link would not work.
-// The HTML becomes a Blob and opens in a new tab.
+const formattedPayments = () =>
+  rawPayments.value.map((item) => {
+    const isDowngrade = item.status === 'downgrade'
+    const isPending = item.status === 'pending'
+    const statusKey = isDowngrade
+      ? 'Credited'
+      : isPending
+        ? 'Pending'
+        : item.status === 'success'
+          ? 'Paid'
+          : 'Failed'
+    const statusLabelMap = {
+      Paid: t('plan.statusPaid'),
+      Credited: t('plan.statusCredited'),
+      Pending: t('plan.statusPending'),
+      Failed: t('plan.statusFailed'),
+    }
+    return {
+      id: item.invoice_id,
+      orderId: item.order_id,
+      date: formatDateTime(item.paid_at ?? item.issued_at),
+      description: isDowngrade
+        ? t('plan.descDowngrade', { tier: tierLabel(item.tier) })
+        : t('plan.descPlan', { tier: tierLabel(item.tier) }),
+      amount: isDowngrade ? `+${formatRupiah(item.amount_idr)}` : formatRupiah(item.amount_idr),
+      paymentUrl: item.payment_url || null,
+      statusKey,
+      statusLabel: statusLabelMap[statusKey],
+    }
+  })
+
 const viewingOrder = ref('')
 const downloadingPdfOrder = ref('')
 const cancellingOrder = ref('')
@@ -244,7 +282,7 @@ const cancelPendingOrder = async (payment) => {
     if (!res.ok) throw new Error(await readError(res))
     await loadPayments()
   } catch (error) {
-    errorMessage.value = `Could not cancel pending order. ${error.message}`
+    errorMessage.value = error.message
   } finally {
     cancellingOrder.value = ''
   }
@@ -256,9 +294,7 @@ const downloadInvoicePdf = async (payment) => {
   downloadingPdfOrder.value = payment.orderId
 
   try {
-    const response = await authFetch(
-      `/api/billing/invoice/${encodeURIComponent(payment.orderId)}/pdf`,
-    )
+    const response = await authFetch(`/api/billing/invoice/${encodeURIComponent(payment.orderId)}/pdf`)
     if (response.status === 401) return handleUnauthorized()
     if (!response.ok) throw new Error(await readError(response))
 
@@ -272,7 +308,7 @@ const downloadInvoicePdf = async (payment) => {
     link.remove()
     setTimeout(() => URL.revokeObjectURL(url), 60000)
   } catch (error) {
-    errorMessage.value = `Could not download the PDF invoice. ${error.message}`
+    errorMessage.value = error.message
   } finally {
     downloadingPdfOrder.value = ''
   }
@@ -283,7 +319,6 @@ const viewInvoice = async (payment) => {
   errorMessage.value = ''
   viewingOrder.value = payment.orderId
 
-  // Open the tab right away (inside the click) so the browser does not block the popup.
   const tab = window.open('', '_blank')
 
   try {
@@ -304,68 +339,79 @@ const viewInvoice = async (payment) => {
     setTimeout(() => URL.revokeObjectURL(url), 60000)
   } catch (error) {
     tab?.close()
-    errorMessage.value = `Could not open the invoice. ${error.message}`
+    errorMessage.value = error.message
   } finally {
     viewingOrder.value = ''
   }
 }
 
 const statusClasses = {
-  Paid: 'bg-brand-green/15 text-brand-green',
-  Credited: 'bg-sky-400/15 text-sky-300',
-  Pending: 'bg-secondary/10 text-secondary',
-  Failed: 'bg-red-400/15 text-red-300',
+  Paid: 'bg-brand-green/20 text-brand-green border border-brand-green/40',
+  Credited: 'bg-sky-400/20 text-sky-200 border border-sky-400/40',
+  Pending: 'bg-amber-400/15 text-amber-200 border border-amber-400/35',
+  Failed: 'bg-red-400/20 text-red-200 border border-red-400/40',
 }
 
-const historyColumns = 'grid grid-cols-[1.4fr_2fr_1.2fr_1fr_1fr] items-center gap-4'
+const historyColumns = 'grid grid-cols-[1.4fr_2fr_1.2fr_1fr_1.1fr] items-center gap-4'
 
 onMounted(loadPayments)
 </script>
 
 <template>
-  <AppLayout title="Plan & Billing" subtitle="Manage your subscription and review your usage.">
+  <AppLayout :title="t('plan.title')" :subtitle="t('plan.subtitle')">
     <template #default="{ user, refresh }">
-      <div class="flex flex-col gap-8 rounded-3xl bg-back-prime p-5 md:p-8">
+      <div class="flex flex-col gap-8">
         <p
           v-if="errorMessage"
-          class="rounded-xl border border-red-400/40 bg-red-400/10 px-4 py-3 text-sm font-medium text-red-300"
+          class="rounded-xl border border-red-400/40 bg-red-400/10 px-4 py-3 text-sm font-medium text-red-200"
           role="alert"
         >
           {{ errorMessage }}
         </p>
         <p
           v-if="noticeMessage"
-          class="rounded-xl border border-back-secondary bg-back-secondary/40 px-4 py-3 text-sm text-secondary"
+          class="rounded-xl border border-brand-green/40 bg-brand-green/10 px-4 py-3 text-sm font-medium text-secondary"
           role="status"
         >
           {{ noticeMessage }}
         </p>
 
-        <!-- Top section: two columns on desktop -->
+        <!-- Top section: Current plan & Daily usage -->
         <div class="grid gap-6 lg:grid-cols-2">
-          <!-- Current plan -->
-          <section class="rounded-3xl border-2 border-back-secondary bg-back-secondary/40 p-6">
-            <p class="text-[11px] font-semibold uppercase tracking-wider text-secondary/70">Current plan</p>
+          <section
+            class="rounded-3xl border border-white/15 bg-gradient-to-b from-back-secondary/55 to-back-secondary/35 p-6 shadow-[0_12px_30px_rgba(0,0,0,0.22)]"
+          >
+            <p class="text-xs font-bold uppercase tracking-wider text-slate-200">
+              {{ t('plan.currentPlan') }}
+            </p>
             <h2 class="mt-2 text-3xl font-extrabold text-white">{{ tierLabel(user.tier) }}</h2>
           </section>
 
-          <!-- Usage -->
-          <section class="rounded-3xl border-2 border-back-secondary bg-back-secondary/40 p-6">
-            <p class="text-[11px] font-semibold uppercase tracking-wider text-secondary/70">Usage</p>
+          <section
+            class="rounded-3xl border border-white/15 bg-gradient-to-b from-back-secondary/55 to-back-secondary/35 p-6 shadow-[0_12px_30px_rgba(0,0,0,0.22)]"
+          >
+            <p class="text-xs font-bold uppercase tracking-wider text-slate-200">{{ t('plan.usage') }}</p>
 
-            <!-- Lifetime: no quota, show plain accent text instead of the bar -->
-            <p v-if="user.tier === 'lifetime'" class="mt-3 text-3xl font-extrabold uppercase tracking-wide text-brand-green">
-              UNLIMITED POWER
+            <p
+              v-if="user.tier === 'lifetime'"
+              class="mt-3 text-3xl font-extrabold uppercase tracking-wide text-brand-green"
+            >
+              {{ t('plan.unlimitedPower') }}
             </p>
 
             <div v-else class="mt-3">
               <p class="text-sm font-semibold tabular-nums text-white">
-                {{ formatDuration(user.quota_used) }} of {{ formatDuration(user.quota_limit) }} used
+                {{
+                  t('plan.usedOfLimit', {
+                    used: formatDuration(user.quota_used),
+                    limit: formatDuration(user.quota_limit),
+                  })
+                }}
               </p>
               <div
                 class="mt-3 h-2.5 w-full overflow-hidden rounded-full bg-back-prime"
                 role="progressbar"
-                aria-label="Daily quota used"
+                :aria-label="t('plan.usage')"
                 aria-valuemin="0"
                 aria-valuemax="100"
                 :aria-valuenow="toPercent(user.quota_used, user.quota_limit)"
@@ -375,32 +421,33 @@ onMounted(loadPayments)
                   :style="{ width: `${toPercent(user.quota_used, user.quota_limit)}%` }"
                 />
               </div>
-              <p class="mt-2 text-xs text-secondary/70">{{ toPercent(user.quota_used, user.quota_limit) }}% of your quota</p>
+              <p class="mt-2 text-xs font-medium text-slate-200">
+                {{ t('plan.pctOfQuota', { pct: toPercent(user.quota_used, user.quota_limit) }) }}
+              </p>
             </div>
           </section>
         </div>
 
-        <!-- Compare plans -->
+        <!-- Compare plans (matches Landing Page card & CTA styling) -->
         <section>
-          <h2 class="text-xl font-bold text-white">Compare plans</h2>
+          <h2 class="text-xl font-bold text-white">{{ t('plan.comparePlans') }}</h2>
 
-          <!-- No gap: the cards overlap by 1px and share their borders -->
-          <div class="mt-5 grid pl-px pt-px md:grid-cols-2 xl:grid-cols-4">
+          <div class="mt-5 grid gap-5 md:grid-cols-2 xl:grid-cols-4">
             <PricingCard v-for="plan in plans" :key="plan.id" :plan="plan" dark>
               <template #cta>
                 <BaseButton
                   size="lg"
                   block
-                  class="mt-10"
-                  :class="
-                    actionFor(user, plan).disabled
-                      ? '!border !border-white/20 !bg-transparent !bg-none !text-secondary !shadow-none'
-                      : '!bg-brand-green !bg-none !text-back-prime !shadow-none hover:!brightness-105'
-                  "
+                  class="mt-8"
+                  :variant="actionFor(user, plan).variant"
                   :disabled="actionFor(user, plan).disabled || upgradingTier !== ''"
                   @click="handleAction(plan, actionFor(user, plan))"
                 >
-                  {{ upgradingTier === toTier(plan.id) ? 'Redirecting...' : actionFor(user, plan).label }}
+                  {{
+                    upgradingTier === toTier(plan.id)
+                      ? t('plan.redirecting')
+                      : actionFor(user, plan).label
+                  }}
                 </BaseButton>
               </template>
             </PricingCard>
@@ -409,80 +456,96 @@ onMounted(loadPayments)
 
         <!-- Payment history -->
         <section>
-          <h2 class="text-xl font-bold text-white">Payment history</h2>
+          <h2 class="text-xl font-bold text-white">{{ t('plan.paymentHistory') }}</h2>
 
           <PageSkeleton v-if="historyLoading" variant="payments" :show-header="false" />
 
           <div v-else-if="historyError" class="mt-5 flex flex-wrap items-center gap-4" role="alert">
-            <p class="text-sm text-red-300">{{ historyError }}</p>
-            <BaseButton size="sm" variant="outlineLight" @click="loadPayments">Try again</BaseButton>
+            <p class="text-sm text-red-200">{{ historyError }}</p>
+            <BaseButton size="sm" variant="outlineLight" @click="loadPayments">
+              {{ t('common.tryAgain') }}
+            </BaseButton>
           </div>
 
           <p
-            v-else-if="!payments.length"
-            class="mt-5 rounded-3xl border-2 border-back-secondary px-6 py-10 text-center text-sm text-secondary/70"
+            v-else-if="!rawPayments.length"
+            class="mt-5 rounded-3xl border border-white/15 bg-back-secondary/35 px-6 py-10 text-center text-sm text-slate-200"
           >
-            No payments yet. Your invoices will appear here after you upgrade.
+            {{ t('plan.noPayments') }}
           </p>
 
-          <div v-else class="mt-5 rounded-3xl border-2 border-back-secondary">
+          <div
+            v-else
+            class="mt-5 overflow-hidden rounded-3xl border border-white/15 bg-back-secondary/35 shadow-[0_12px_30px_rgba(0,0,0,0.2)]"
+          >
             <div class="overflow-x-auto">
-              <div class="min-w-[640px]" role="table" aria-label="Payment history">
+              <div class="min-w-[660px]" role="table" :aria-label="t('plan.paymentHistory')">
                 <div
-                  :class="[historyColumns, 'border-b border-back-secondary px-6 py-4 text-[11px] font-semibold uppercase tracking-wider text-secondary/70']"
+                  :class="[
+                    historyColumns,
+                    'border-b border-white/15 bg-back-prime/60 px-6 py-4 text-xs font-bold uppercase tracking-wider text-slate-200',
+                  ]"
                   role="row"
                 >
-                  <span role="columnheader">Date</span>
-                  <span role="columnheader">Description</span>
-                  <span role="columnheader">Amount</span>
-                  <span role="columnheader">Status</span>
-                  <span role="columnheader">Invoice</span>
+                  <span role="columnheader">{{ t('plan.colDate') }}</span>
+                  <span role="columnheader">{{ t('plan.colDesc') }}</span>
+                  <span role="columnheader">{{ t('plan.colAmount') }}</span>
+                  <span role="columnheader">{{ t('plan.colStatus') }}</span>
+                  <span role="columnheader">{{ t('plan.colInvoice') }}</span>
                 </div>
 
                 <div
-                  v-for="payment in payments"
+                  v-for="payment in formattedPayments()"
                   :key="payment.id"
-                  :class="[historyColumns, 'border-b border-back-secondary px-6 py-4 text-sm text-white last:border-b-0']"
+                  :class="[
+                    historyColumns,
+                    'border-b border-white/10 px-6 py-4 text-sm text-white transition hover:bg-white/[0.03] last:border-b-0',
+                  ]"
                   role="row"
                 >
-                  <span role="cell" class="font-medium">{{ payment.date }}</span>
-                  <span role="cell" class="text-secondary/80">{{ payment.description }}</span>
-                  <span role="cell" class="tabular-nums">{{ payment.amount }}</span>
+                  <span role="cell" class="font-medium text-slate-100">{{ payment.date }}</span>
+                  <span role="cell" class="text-slate-200">{{ payment.description }}</span>
+                  <span role="cell" class="font-semibold tabular-nums text-white">{{ payment.amount }}</span>
                   <span role="cell">
-                    <span :class="['inline-flex rounded-full px-3 py-1 text-xs font-semibold', statusClasses[payment.status]]">
-                      {{ payment.status }}
+                    <span
+                      :class="[
+                        'inline-flex rounded-full px-3 py-1 text-xs font-bold',
+                        statusClasses[payment.statusKey],
+                      ]"
+                    >
+                      {{ payment.statusLabel }}
                     </span>
                   </span>
                   <span role="cell" class="flex items-center gap-3">
-                    <template v-if="payment.status === 'Pending'">
+                    <template v-if="payment.statusKey === 'Pending'">
                       <a
                         v-if="payment.paymentUrl"
                         :href="payment.paymentUrl"
-                        class="font-semibold text-amber-300 hover:underline"
+                        class="font-bold text-amber-200 transition hover:text-amber-100 hover:underline"
                       >
-                        Pay now
+                        {{ t('plan.payNow') }}
                       </a>
                       <button
                         type="button"
-                        class="text-xs font-semibold text-red-300 hover:underline disabled:opacity-50"
+                        class="cursor-pointer text-xs font-bold text-red-300 transition hover:text-red-200 hover:underline disabled:opacity-50"
                         :disabled="cancellingOrder !== ''"
                         @click="cancelPendingOrder(payment)"
                       >
-                        {{ cancellingOrder === payment.orderId ? '...' : 'Cancel' }}
+                        {{ cancellingOrder === payment.orderId ? '...' : t('common.cancel') }}
                       </button>
                     </template>
                     <template v-else>
                       <button
                         type="button"
-                        class="font-semibold text-brand-green hover:underline disabled:opacity-50"
+                        class="cursor-pointer font-bold text-brand-green transition hover:text-secondary hover:underline disabled:opacity-50"
                         :disabled="viewingOrder !== ''"
                         @click="viewInvoice(payment)"
                       >
-                        {{ viewingOrder === payment.orderId ? 'Opening...' : 'View' }}
+                        {{ viewingOrder === payment.orderId ? t('plan.opening') : t('plan.view') }}
                       </button>
                       <button
                         type="button"
-                        class="rounded-md border border-white/15 bg-white/5 px-2 py-0.5 text-xs font-semibold text-secondary transition hover:border-brand-green/50 hover:text-brand-green disabled:opacity-50"
+                        class="cursor-pointer rounded-lg border border-white/25 bg-white/[0.06] px-2.5 py-1 text-xs font-bold text-slate-100 transition hover:-translate-y-0.5 hover:border-brand-green/60 hover:bg-brand-green/15 hover:text-secondary disabled:opacity-50"
                         :disabled="downloadingPdfOrder !== ''"
                         @click="downloadInvoicePdf(payment)"
                       >
@@ -497,32 +560,40 @@ onMounted(loadPayments)
         </section>
       </div>
 
-      <!-- Upgrade payment method modal (Current Plan Credit + Balance / Hybrid / Midtrans) -->
-      <BaseModal :model-value="upgradeOpen" label="Choose payment method" @update:model-value="closeUpgrade">
-        <div class="rounded-t-3xl border border-back-secondary bg-back-prime p-6 text-white sm:p-8 md:rounded-3xl">
-          <h2 class="text-2xl font-extrabold">Upgrade to {{ upgradePlan?.name }}</h2>
-          <div class="mt-4 rounded-2xl border-2 border-white/10 bg-white/[0.03] p-4 text-xs text-secondary/80">
+      <!-- Upgrade payment method modal -->
+      <BaseModal
+        :model-value="upgradeOpen"
+        :label="t('plan.upgradeTitle', { name: upgradePlan?.name ?? '' })"
+        @update:model-value="closeUpgrade"
+      >
+        <div class="rounded-t-3xl border border-white/15 bg-back-prime p-6 text-white sm:p-8 md:rounded-3xl">
+          <h2 class="text-2xl font-extrabold">
+            {{ t('plan.upgradeTitle', { name: upgradePlan?.name ?? '' }) }}
+          </h2>
+          <div class="mt-4 rounded-2xl border border-white/15 bg-white/[0.04] p-4 text-xs text-slate-200">
             <div class="flex justify-between">
-              <span>Plan price</span>
-              <span class="text-white">{{ formatRupiah(TIER_PRICE[toTier(upgradePlan?.id ?? '')] ?? 0) }}</span>
+              <span>{{ t('plan.planPrice') }}</span>
+              <span class="font-semibold text-white">
+                {{ formatRupiah(TIER_PRICE[toTier(upgradePlan?.id ?? '')] ?? 0) }}
+              </span>
             </div>
             <div v-if="planCreditOf(user) > 0" class="mt-1.5 flex justify-between text-brand-green">
-              <span>Current plan credit ({{ tierLabel(user.tier) }})</span>
+              <span>{{ t('plan.currentPlanCredit', { tier: tierLabel(user.tier) }) }}</span>
               <span>-{{ formatRupiah(planCreditOf(user)) }}</span>
             </div>
-            <div class="mt-2 flex justify-between border-t border-white/10 pt-2 text-sm font-bold text-white">
-              <span>Amount due</span>
+            <div class="mt-2 flex justify-between border-t border-white/15 pt-2 text-sm font-bold text-white">
+              <span>{{ t('plan.amountDue') }}</span>
               <span>{{ formatRupiah(netDueFor(user, upgradePlan)) }}</span>
             </div>
             <div class="mt-1.5 flex justify-between">
-              <span>Your balance</span>
+              <span>{{ t('plan.yourBalance') }}</span>
               <span class="font-bold text-brand-green">{{ formatRupiah(user.balance) }}</span>
             </div>
           </div>
 
           <p
             v-if="upgradeError"
-            class="mt-4 rounded-xl border border-red-400/40 bg-red-400/10 px-4 py-3 text-sm font-medium text-red-300"
+            class="mt-4 rounded-xl border border-red-400/40 bg-red-400/10 px-4 py-3 text-sm font-medium text-red-200"
             role="alert"
           >
             {{ upgradeError }}
@@ -532,28 +603,30 @@ onMounted(loadPayments)
             <BaseButton
               v-if="netDueFor(user, upgradePlan) === 0 || (Number(user.balance) || 0) >= netDueFor(user, upgradePlan)"
               block
-              class="!bg-brand-green !bg-none !text-back-prime !shadow-none"
+              variant="primary"
               :disabled="upgradingTier !== ''"
               @click="confirmUpgrade('balance', refresh)"
             >
               {{
                 upgradingTier
-                  ? 'Processing...'
-                  : `Pay with Balance (${formatRupiah(netDueFor(user, upgradePlan))})`
+                  ? t('auth.processingBtn')
+                  : t('plan.payWithBalance', { amount: formatRupiah(netDueFor(user, upgradePlan)) })
               }}
             </BaseButton>
 
             <BaseButton
               v-else-if="(Number(user.balance) || 0) > 0"
               block
-              class="!bg-brand-green !bg-none !text-back-prime !shadow-none"
+              variant="primary"
               :disabled="upgradingTier !== ''"
               @click="confirmUpgrade('hybrid', refresh)"
             >
               {{
                 upgradingTier
-                  ? 'Redirecting...'
-                  : `Use Balance + Pay ${formatRupiah(netDueFor(user, upgradePlan) - (Number(user.balance) || 0))} via Midtrans`
+                  ? t('plan.redirecting')
+                  : t('plan.useBalancePlusMidtrans', {
+                      amount: formatRupiah(netDueFor(user, upgradePlan) - (Number(user.balance) || 0)),
+                    })
               }}
             </BaseButton>
 
@@ -566,44 +639,51 @@ onMounted(loadPayments)
             >
               {{
                 upgradingTier
-                  ? 'Redirecting...'
-                  : `Pay with Midtrans (${formatRupiah(netDueFor(user, upgradePlan))})`
+                  ? t('plan.redirecting')
+                  : t('plan.payWithMidtrans', { amount: formatRupiah(netDueFor(user, upgradePlan)) })
               }}
             </BaseButton>
 
             <BaseButton block variant="ghost" :disabled="upgradingTier !== ''" @click="closeUpgrade">
-              Cancel
+              {{ t('common.cancel') }}
             </BaseButton>
           </div>
         </div>
       </BaseModal>
 
       <!-- Downgrade confirmation -->
-      <BaseModal :model-value="downgradeOpen" label="Confirm downgrade" @update:model-value="closeDowngrade">
-        <div class="rounded-t-3xl border border-back-secondary bg-back-prime p-6 text-white sm:p-8 md:rounded-3xl">
-          <h2 class="text-2xl font-extrabold">Downgrade to {{ downgradePlan?.name }}?</h2>
-          <p class="mt-3 text-sm leading-relaxed text-secondary/80">
-            You are on {{ tierLabel(user.tier) }}. The change takes effect right away and your daily listening
-            limit becomes the {{ downgradePlan?.name }} limit. Any unused prorated value will be credited to your
-            False Speech Balance and recorded in your billing history.
+      <BaseModal
+        :model-value="downgradeOpen"
+        :label="t('plan.downgradeTitle', { name: downgradePlan?.name ?? '' })"
+        @update:model-value="closeDowngrade"
+      >
+        <div class="rounded-t-3xl border border-white/15 bg-back-prime p-6 text-white sm:p-8 md:rounded-3xl">
+          <h2 class="text-2xl font-extrabold">
+            {{ t('plan.downgradeTitle', { name: downgradePlan?.name ?? '' }) }}
+          </h2>
+          <p class="mt-3 text-sm leading-relaxed text-slate-200">
+            {{
+              t('plan.downgradeBody', {
+                current: tierLabel(user.tier),
+                target: downgradePlan?.name ?? '',
+              })
+            }}
           </p>
 
           <p
             v-if="downgradeError"
-            class="mt-5 rounded-xl border border-red-400/40 bg-red-400/10 px-4 py-3 text-sm font-medium text-red-300"
+            class="mt-5 rounded-xl border border-red-400/40 bg-red-400/10 px-4 py-3 text-sm font-medium text-red-200"
             role="alert"
           >
             {{ downgradeError }}
           </p>
 
           <div class="mt-6 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
-            <BaseButton variant="outlineLight" :disabled="isDowngrading" @click="closeDowngrade">Keep my plan</BaseButton>
-            <BaseButton
-              class="!bg-brand-green !bg-none !text-back-prime !shadow-none"
-              :disabled="isDowngrading"
-              @click="confirmDowngrade(refresh)"
-            >
-              {{ isDowngrading ? 'Downgrading...' : 'Yes, downgrade' }}
+            <BaseButton variant="outlineLight" :disabled="isDowngrading" @click="closeDowngrade">
+              {{ t('plan.keepMyPlan') }}
+            </BaseButton>
+            <BaseButton variant="primary" :disabled="isDowngrading" @click="confirmDowngrade(refresh)">
+              {{ isDowngrading ? t('plan.downgrading') : t('plan.yesDowngrade') }}
             </BaseButton>
           </div>
         </div>

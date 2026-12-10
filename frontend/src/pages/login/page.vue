@@ -2,17 +2,20 @@
 import { ref } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import { API_BASE } from '@/assets/js/api'
+import { useI18n } from '@/assets/js/i18n'
 import AuthLayout from '@/components/layout/AuthLayout.vue'
 import BrandPanel from '@/pages/login/BrandPanel.vue'
 import FormField from '@/components/ui/inputs/FormField.vue'
 import BaseButton from '@/components/ui/buttons/BaseButton.vue'
+import LanguageToggle from '@/components/ui/buttons/LanguageToggle.vue'
 import BaseModal from '@/components/ui/modals/BaseModal.vue'
 import Icon from '@/components/ui/icons/Icon.vue'
 
-const API_URL = `${(import.meta.env.VITE_API_URL || 'https://falsespeech.putrahomelab.com').replace(/\/+$/, '')}/api/auth/login`
+const API_URL = `${API_BASE}/api/auth/login`
 const TOKEN_KEY = 'access_token'
 
 const router = useRouter()
+const { t } = useI18n()
 
 const email = ref('')
 const password = ref('')
@@ -26,7 +29,7 @@ const submit = async () => {
   successMessage.value = ''
 
   if (!email.value.trim() || !password.value) {
-    errorMessage.value = 'Please enter your email or phone number and your password.'
+    errorMessage.value = t('auth.errLoginRequired')
     return
   }
 
@@ -45,26 +48,23 @@ const submit = async () => {
     const data = await response.json().catch(() => null)
 
     if (!response.ok) {
-      // 401 returns { detail: "..." }. Other errors may use a different shape.
       errorMessage.value =
-        typeof data?.detail === 'string' ? data.detail : 'Login failed. Please try again.'
+        typeof data?.detail === 'string' ? data.detail : t('auth.errLoginFailed')
       return
     }
 
     localStorage.setItem(TOKEN_KEY, data.access_token)
     await router.push('/dashboard')
   } catch {
-    errorMessage.value = 'Cannot reach the server. Please check your connection and try again.'
+    errorMessage.value = t('auth.errServerUnreachable')
   } finally {
     isLoading.value = false
   }
 }
 
 // ---------- Forgot password (modal, 2 steps) ----------
-// Step 1: POST /api/auth/forgot-password { email }
-// Step 2: POST /api/auth/reset-password { email, otp_code, new_password }
 const forgotOpen = ref(false)
-const forgotStep = ref('email') // 'email' | 'reset'
+const forgotStep = ref('email')
 const forgotEmail = ref('')
 const otpCode = ref('')
 const newPassword = ref('')
@@ -91,11 +91,10 @@ const postJson = async (path, payload) => {
   const data = await response.json().catch(() => null)
 
   if (response.ok) return data
-  if (response.status === 429) throw new Error('Too many attempts. Please wait a minute and try again.')
-  // FastAPI sends detail as a string, or as a list for validation errors.
+  if (response.status === 429) throw new Error(t('auth.errTooManyAttempts'))
   if (typeof data?.detail === 'string') throw new Error(data.detail)
-  if (response.status === 422) throw new Error('Please check the values you entered.')
-  throw new Error('Something went wrong. Please try again.')
+  if (response.status === 422) throw new Error(t('auth.errCheckValues'))
+  throw new Error(t('auth.errSomethingWrong'))
 }
 
 const sendCode = async () => {
@@ -104,7 +103,7 @@ const sendCode = async () => {
   forgotInfo.value = ''
 
   if (!forgotEmail.value.trim()) {
-    forgotError.value = 'Please enter your email.'
+    forgotError.value = t('auth.errEnterEmail')
     return
   }
 
@@ -112,11 +111,10 @@ const sendCode = async () => {
   try {
     await postJson('/api/auth/forgot-password', { email: forgotEmail.value.trim() })
     forgotStep.value = 'reset'
-    forgotInfo.value = 'If this email is registered, a 6-digit code was sent. It is valid for 5 minutes.'
+    forgotInfo.value = t('auth.infoOtpSent')
   } catch (error) {
-    forgotError.value = error.message === 'Failed to fetch'
-      ? 'Cannot reach the server. Please check your connection.'
-      : error.message
+    forgotError.value =
+      error.message === 'Failed to fetch' ? t('auth.errServerUnreachable') : error.message
   } finally {
     forgotLoading.value = false
   }
@@ -128,11 +126,11 @@ const resetPassword = async () => {
   forgotInfo.value = ''
 
   if (!/^\d{6}$/.test(otpCode.value.trim())) {
-    forgotError.value = 'The code is 6 digits.'
+    forgotError.value = t('auth.errOtpSixDigits')
     return
   }
   if (newPassword.value.length < 8) {
-    forgotError.value = 'The new password must be at least 8 characters.'
+    forgotError.value = t('auth.errNewPwMin')
     return
   }
 
@@ -144,16 +142,14 @@ const resetPassword = async () => {
       new_password: newPassword.value,
     })
 
-    // Back to the login form with the email filled in.
     email.value = forgotEmail.value.trim()
     password.value = ''
     errorMessage.value = ''
-    successMessage.value = 'Your password was changed. Log in with your new password.'
+    successMessage.value = t('auth.pwChangedSuccess')
     forgotOpen.value = false
   } catch (error) {
-    forgotError.value = error.message === 'Failed to fetch'
-      ? 'Cannot reach the server. Please check your connection.'
-      : error.message
+    forgotError.value =
+      error.message === 'Failed to fetch' ? t('auth.errServerUnreachable') : error.message
   } finally {
     forgotLoading.value = false
   }
@@ -177,13 +173,21 @@ const backToEmailStep = () => {
     <div
       class="rounded-[28px] border border-back-prime/10 bg-white p-6 shadow-[0_20px_60px_rgba(7,20,51,0.08)] sm:p-[45px]"
     >
-      <p class="text-xs font-semibold uppercase tracking-[0.2em] text-brand-green">Welcome back</p>
+      <div class="flex items-center justify-between gap-3">
+        <p class="text-xs font-bold uppercase tracking-[0.2em] text-[#2f6b5e]">
+          {{ t('auth.welcomeBack') }}
+        </p>
+        <LanguageToggle tone="light" compact />
+      </div>
+
       <h1 class="mt-2.5 text-[28px] font-extrabold leading-tight text-back-prime sm:text-[32px]">
-        Log in to False Speech
+        {{ t('auth.loginTitle') }}
       </h1>
-      <p class="mt-3 text-sm text-back-prime/70">
-        Don't have an account?
-        <RouterLink to="/register" class="font-semibold text-blue-600 hover:underline">Sign up</RouterLink>
+      <p class="mt-3 text-sm text-back-prime/75">
+        {{ t('auth.noAccount') }}
+        <RouterLink to="/register" class="font-bold text-blue-600 transition hover:text-blue-700 hover:underline">
+          {{ t('nav.signUp') }}
+        </RouterLink>
       </p>
 
       <form class="mt-8 flex flex-col gap-6" novalidate @submit.prevent="submit">
@@ -191,8 +195,8 @@ const backToEmailStep = () => {
           id="login-email"
           v-model="email"
           tone="light"
-          label="Email"
-          placeholder="you@example.com"
+          :label="t('auth.emailOrPhoneLabel')"
+          :placeholder="t('auth.emailPlaceholder')"
           autocomplete="username"
         />
 
@@ -201,24 +205,24 @@ const backToEmailStep = () => {
           v-model="password"
           tone="light"
           type="password"
-          label="Password"
-          placeholder="Enter your password"
+          :label="t('auth.passwordLabel')"
+          :placeholder="t('auth.passwordPlaceholder')"
           autocomplete="current-password"
         >
           <template #label-extra>
             <button
               type="button"
-              class="text-[13px] font-medium text-blue-600 hover:underline"
+              class="cursor-pointer text-[13px] font-semibold text-blue-600 transition hover:text-blue-700 hover:underline"
               @click="openForgot"
             >
-              Forgot password?
+              {{ t('auth.forgotPasswordLink') }}
             </button>
           </template>
         </FormField>
 
         <p
           v-if="successMessage"
-          class="rounded-xl border border-brand-green/40 bg-brand-green/10 px-4 py-3 text-sm font-medium text-back-prime"
+          class="rounded-xl border border-brand-green/50 bg-brand-green/15 px-4 py-3 text-sm font-medium text-back-prime"
           role="status"
         >
           {{ successMessage }}
@@ -226,39 +230,39 @@ const backToEmailStep = () => {
 
         <p
           v-if="errorMessage"
-          class="rounded-xl border border-red-400/30 bg-red-400/10 px-4 py-3 text-sm text-red-400"
+          class="rounded-xl border border-red-400/40 bg-red-50 px-4 py-3 text-sm font-medium text-red-600"
           role="alert"
         >
           {{ errorMessage }}
         </p>
 
         <BaseButton type="submit" variant="dark" size="lg" block class="!h-[54px]" :disabled="isLoading">
-          {{ isLoading ? 'Logging in...' : 'Log in' }}
+          {{ isLoading ? t('auth.loggingIn') : t('auth.loginBtn') }}
         </BaseButton>
       </form>
 
-      <p class="mt-6 flex items-center justify-center gap-2 text-center text-[13px] text-back-prime/60">
-        <span class="text-back-prime/50"><Icon name="shield" :size="16" /></span>
-        Audio is processed in memory and never stored.
+      <p class="mt-6 flex items-center justify-center gap-2 text-center text-[13px] text-back-prime/65">
+        <span class="text-[#2f6b5e]"><Icon name="shield" :size="16" /></span>
+        {{ t('common.privacyNote') }}
       </p>
     </div>
 
     <!-- Forgot password -->
-    <BaseModal v-model="forgotOpen" label="Reset password">
+    <BaseModal v-model="forgotOpen" :label="t('auth.forgotModalTitle2')">
       <div class="rounded-t-3xl bg-white p-6 text-back-prime sm:p-8 md:rounded-3xl">
         <div class="flex items-start justify-between gap-4">
           <div>
-            <p class="text-xs font-semibold uppercase tracking-[0.2em] text-brand-green">
-              Step {{ forgotStep === 'email' ? 1 : 2 }} of 2
+            <p class="text-xs font-bold uppercase tracking-[0.2em] text-[#2f6b5e]">
+              {{ t('auth.stepOfTwo', { step: forgotStep === 'email' ? 1 : 2 }) }}
             </p>
             <h2 class="mt-2 text-2xl font-extrabold">
-              {{ forgotStep === 'email' ? 'Forgot your password?' : 'Set a new password' }}
+              {{ forgotStep === 'email' ? t('auth.forgotModalTitle1') : t('auth.forgotModalTitle2') }}
             </h2>
           </div>
           <button
             type="button"
-            class="flex size-9 shrink-0 items-center justify-center rounded-full text-back-prime/60 transition hover:bg-back-prime/10"
-            aria-label="Close"
+            class="flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-full text-back-prime/60 transition hover:bg-back-prime/10 hover:text-back-prime"
+            :aria-label="t('common.close')"
             @click="forgotOpen = false"
           >
             <Icon name="close" :size="16" />
@@ -267,8 +271,8 @@ const backToEmailStep = () => {
 
         <!-- Step 1: email -->
         <form v-if="forgotStep === 'email'" class="mt-6 flex flex-col gap-5" novalidate @submit.prevent="sendCode">
-          <p class="text-sm text-back-prime/70">
-            Enter the email of your account. We will send you a 6-digit code.
+          <p class="text-sm text-back-prime/75">
+            {{ t('auth.forgotModalDesc') }}
           </p>
 
           <FormField
@@ -276,21 +280,21 @@ const backToEmailStep = () => {
             v-model="forgotEmail"
             tone="light"
             type="email"
-            label="Email"
-            placeholder="you@example.com"
+            :label="t('auth.emailOnlyLabel')"
+            :placeholder="t('auth.emailOnlyPlaceholder')"
             autocomplete="email"
           />
 
           <p
             v-if="forgotError"
-            class="rounded-xl border border-red-400/30 bg-red-400/10 px-4 py-3 text-sm text-red-400"
+            class="rounded-xl border border-red-400/40 bg-red-50 px-4 py-3 text-sm font-medium text-red-600"
             role="alert"
           >
             {{ forgotError }}
           </p>
 
           <BaseButton type="submit" variant="dark" size="lg" block class="!h-[54px]" :disabled="forgotLoading">
-            {{ forgotLoading ? 'Sending...' : 'Send code' }}
+            {{ forgotLoading ? t('auth.sendingBtn') : t('auth.sendCodeBtn') }}
           </BaseButton>
         </form>
 
@@ -308,7 +312,7 @@ const backToEmailStep = () => {
             id="forgot-otp"
             v-model="otpCode"
             tone="light"
-            label="6-digit code"
+            :label="t('auth.otpSixLabel')"
             placeholder="123456"
             autocomplete="one-time-code"
           />
@@ -318,34 +322,38 @@ const backToEmailStep = () => {
             v-model="newPassword"
             tone="light"
             type="password"
-            label="New password"
-            placeholder="At least 8 characters"
+            :label="t('auth.newPasswordLabel')"
+            :placeholder="t('auth.newPasswordPlaceholder')"
             autocomplete="new-password"
           />
 
           <p
             v-if="forgotError"
-            class="rounded-xl border border-red-400/30 bg-red-400/10 px-4 py-3 text-sm text-red-400"
+            class="rounded-xl border border-red-400/40 bg-red-50 px-4 py-3 text-sm font-medium text-red-600"
             role="alert"
           >
             {{ forgotError }}
           </p>
 
           <BaseButton type="submit" variant="dark" size="lg" block class="!h-[54px]" :disabled="forgotLoading">
-            {{ forgotLoading ? 'Saving...' : 'Change password' }}
+            {{ forgotLoading ? t('common.saving') : t('auth.changePasswordBtn') }}
           </BaseButton>
 
           <div class="flex items-center justify-between text-[13px]">
-            <button type="button" class="font-medium text-blue-600 hover:underline" @click="backToEmailStep">
-              Use another email
+            <button
+              type="button"
+              class="cursor-pointer font-semibold text-blue-600 hover:underline"
+              @click="backToEmailStep"
+            >
+              {{ t('auth.useAnotherEmail') }}
             </button>
             <button
               type="button"
-              class="font-medium text-blue-600 hover:underline disabled:opacity-50"
+              class="cursor-pointer font-semibold text-blue-600 hover:underline disabled:opacity-50"
               :disabled="forgotLoading"
               @click="sendCode"
             >
-              Send the code again
+              {{ t('auth.resendCodeBtn') }}
             </button>
           </div>
         </form>

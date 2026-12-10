@@ -1,7 +1,10 @@
 <script setup>
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { useI18n } from '@/assets/js/i18n'
 import BaseModal from '@/components/ui/modals/BaseModal.vue'
 import BaseButton from '@/components/ui/buttons/BaseButton.vue'
+
+const { t } = useI18n()
 
 const PROBE_AUDIO_URL = '/audio/probe-chime.wav'
 const PROBE_MS = 1600
@@ -392,42 +395,43 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <BaseModal :model-value="modelValue" label="Auto-detect audio driver" transition="crt" @update:model-value="close">
-    <div class="rounded-t-3xl border-2 border-back-secondary bg-back-prime p-6 text-slate-100 sm:p-7 md:rounded-3xl">
+  <BaseModal :model-value="modelValue" :label="t('dashboard.probe.title')" transition="crt" @update:model-value="close">
+    <div class="rounded-t-3xl border border-white/20 bg-back-prime p-6 text-slate-100 sm:p-7 md:rounded-3xl">
       <div>
-        <h2 class="text-xl font-extrabold text-slate-100">Auto-Detect Audio Input</h2>
-        <p class="mt-1 text-xs leading-relaxed text-slate-400">
-          Tests every audio driver on your computer to separate <strong class="text-slate-200">Internal (System)</strong>
-          audio from <strong class="text-slate-200">External (Microphone)</strong> inputs.
+        <h2 class="text-xl font-extrabold text-white">{{ t('dashboard.probe.title') }}</h2>
+        <p class="mt-1 text-xs leading-relaxed text-slate-200">
+          {{ t('dashboard.probe.subLead') }}
+          <strong class="text-white">{{ t('dashboard.probe.subInternal') }}</strong>
+          {{ t('dashboard.probe.subMid') }}
+          <strong class="text-white">{{ t('dashboard.probe.subExternal') }}</strong>
+          {{ t('dashboard.probe.subEnd') }}
         </p>
       </div>
 
-      <!-- Sound Warning Banner (shown before scan starts) -->
+      <!-- Sound Warning Banner -->
       <div
         v-if="!isScanning && !scanDone"
-        class="mt-4 rounded-2xl border border-amber-400/35 bg-amber-400/10 px-4 py-3 text-xs leading-relaxed text-amber-100"
+        class="mt-4 rounded-2xl border border-amber-400/40 bg-amber-400/12 px-4 py-3 text-xs leading-relaxed text-amber-100"
       >
-        <p class="font-bold text-amber-200">Sound Notice</p>
-        <p class="mt-0.5 text-amber-100/90">
-          Clicking <strong>Start Scan</strong> will play a sound to help detect working internal drivers.
-        </p>
+        <p class="font-bold text-amber-200">{{ t('dashboard.probe.noticeTitle') }}</p>
+        <p class="mt-0.5 text-amber-100">{{ t('dashboard.probe.noticeBody') }}</p>
       </div>
 
       <!-- Playing Chime Status -->
       <div
         v-if="isScanning"
-        class="mt-4 flex items-center justify-between rounded-2xl border border-white/15 bg-white/5 px-4 py-2.5 text-xs text-slate-200"
+        class="mt-4 flex items-center justify-between rounded-2xl border border-white/20 bg-white/[0.07] px-4 py-2.5 text-xs text-slate-100"
       >
         <span>
-          {{ isPlayingTone ? 'Playing calm test chime and scanning drivers...' : 'Scanning audio drivers...' }}
+          {{ isPlayingTone ? t('dashboard.probe.playingChime') : t('dashboard.probe.scanningDrivers') }}
         </span>
-        <span class="text-[11px] font-medium text-slate-400">Please wait</span>
+        <span class="text-[11px] font-semibold text-slate-200">{{ t('dashboard.probe.pleaseWait') }}</span>
       </div>
 
       <!-- Drivers List -->
       <div class="mt-4 flex max-h-[290px] flex-col gap-2 overflow-y-auto pr-1">
-        <p v-if="!rows.length && !isScanning" class="rounded-2xl border border-white/10 p-4 text-center text-xs text-slate-400">
-          No audio input drivers exposed by this browser. Use Tab / System Share below.
+        <p v-if="!rows.length && !isScanning" class="rounded-2xl border border-white/15 p-4 text-center text-xs text-slate-200">
+          {{ t('dashboard.probe.noDrivers') }}
         </p>
 
         <button
@@ -436,60 +440,60 @@ onBeforeUnmount(() => {
           type="button"
           :disabled="isScanning"
           :class="[
-            'flex w-full items-center justify-between gap-3 rounded-2xl border-2 px-4 py-3 text-left text-xs transition',
+            'flex w-full cursor-pointer items-center justify-between gap-3 rounded-2xl border-2 px-4 py-3 text-left text-xs transition',
             selectedDriverId === row.deviceId
-              ? 'border-brand-green/80 bg-white/[0.06] text-slate-100'
+              ? 'border-brand-green/85 bg-brand-green/12 text-white'
               : row.status === 'active'
-                ? 'border-white/25 bg-white/[0.04] text-slate-100 hover:border-white/40'
+                ? 'border-white/25 bg-white/[0.05] text-slate-100 hover:border-brand-green/55'
                 : row.status === 'scanning'
                   ? 'border-sky-400/50 bg-sky-400/10 text-slate-100'
-                  : 'border-white/10 bg-white/[0.02] text-slate-400 hover:border-white/20',
+                  : 'border-white/15 bg-white/[0.03] text-slate-200 hover:border-white/30',
           ]"
           @click="pickDriver(row)"
         >
           <div class="min-w-0 flex-1">
             <div class="flex items-center gap-2">
-              <p class="truncate font-semibold text-slate-100">{{ row.label }}</p>
+              <p class="truncate font-semibold text-white">{{ row.label }}</p>
               <span
                 :class="[
                   'shrink-0 rounded-md border px-1.5 py-0.5 text-[10px] font-semibold',
                   row.kind === 'internal'
-                    ? 'border-white/20 text-slate-200'
-                    : 'border-white/10 text-slate-400',
+                    ? 'border-brand-green/45 bg-brand-green/15 text-secondary'
+                    : 'border-white/20 text-slate-200',
                 ]"
               >
-                {{ row.kind === 'internal' ? 'Internal' : 'External Mic' }}
+                {{ row.kind === 'internal' ? t('dashboard.probe.internal') : t('dashboard.probe.externalMic') }}
               </span>
             </div>
             <div class="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-white/10">
               <div
                 :class="[
                   'h-full rounded-full transition-all duration-150',
-                  row.status === 'active' ? 'bg-brand-green' : row.status === 'scanning' ? 'bg-sky-400 animate-pulse' : 'bg-white/20',
+                  row.status === 'active' ? 'bg-brand-green' : row.status === 'scanning' ? 'bg-sky-400 animate-pulse' : 'bg-white/25',
                 ]"
                 :style="{ width: row.status === 'scanning' ? '55%' : `${Math.max(4, row.peak)}%` }"
               />
             </div>
           </div>
 
-          <span class="shrink-0 text-[11px] font-semibold text-slate-300">
+          <span class="shrink-0 text-[11px] font-bold text-slate-200">
             <template v-if="selectedDriverId === row.deviceId">
-              <span class="text-brand-green">● Selected</span>
+              <span class="text-brand-green">● {{ t('dashboard.probe.selected') }}</span>
             </template>
             <template v-else-if="row.status === 'active'">
-              <span class="text-slate-100">Active ({{ row.peak }}%)</span>
+              <span class="text-white">{{ t('dashboard.probe.activePeak', { peak: row.peak }) }}</span>
             </template>
             <template v-else-if="row.status === 'scanning'">
-              <span class="text-sky-300">Testing...</span>
+              <span class="text-sky-200">{{ t('dashboard.probe.testing') }}</span>
             </template>
             <template v-else-if="row.status === 'error'">
-              <span class="text-red-300">Blocked</span>
+              <span class="text-red-200">{{ t('dashboard.probe.blocked') }}</span>
             </template>
             <template v-else-if="row.status === 'silent'">
-              <span class="text-slate-500">Silent</span>
+              <span class="text-slate-300">{{ t('dashboard.probe.silent') }}</span>
             </template>
             <template v-else>
-              <span class="text-slate-500">Ready</span>
+              <span class="text-slate-300">{{ t('dashboard.probe.ready') }}</span>
             </template>
           </span>
         </button>
@@ -498,54 +502,54 @@ onBeforeUnmount(() => {
       <!-- Result Banner: Internal System Sound Found -->
       <div
         v-if="scanDone && activeInternalRows.length > 0"
-        class="mt-4 rounded-2xl border border-white/15 bg-white/[0.04] px-4 py-3 text-xs text-slate-200"
+        class="mt-4 rounded-2xl border border-brand-green/35 bg-brand-green/10 px-4 py-3 text-xs text-slate-100"
       >
-        <p class="font-semibold text-slate-100">
-          Detected {{ activeInternalRows.length }} internal system driver{{ activeInternalRows.length === 1 ? '' : 's' }}
-          <span v-if="activeExternalRows.length" class="font-normal text-slate-400">
-            (ignored {{ activeExternalRows.length }} external mic{{ activeExternalRows.length === 1 ? '' : 's' }})
+        <p class="font-bold text-white">
+          {{ t('dashboard.probe.detectedCount', { count: activeInternalRows.length }) }}
+          <span v-if="activeExternalRows.length" class="font-normal text-slate-200">
+            {{ t('dashboard.probe.ignoredCount', { count: activeExternalRows.length }) }}
           </span>
         </p>
-        <p v-if="selectedRow" class="mt-0.5 text-slate-400">
-          Selected: <strong class="text-slate-200">{{ selectedRow.label }}</strong>. You can also click any driver above to choose it, then click Close.
+        <p v-if="selectedRow" class="mt-0.5 text-slate-200">
+          {{ t('dashboard.probe.selectedDriverHint', { label: selectedRow.label }) }}
         </p>
       </div>
 
       <!-- Result Banner: No Internal Sound Detected -->
       <div
         v-if="noInternalDetected"
-        class="mt-4 rounded-2xl border border-amber-400/35 bg-amber-400/10 px-4 py-3 text-xs leading-relaxed text-amber-100"
+        class="mt-4 rounded-2xl border border-amber-400/40 bg-amber-400/12 px-4 py-3 text-xs leading-relaxed text-amber-100"
         role="alert"
       >
         <p class="font-bold text-amber-200">
-          {{ hasAnyInternalDriver ? 'No internal system sound detected.' : 'Browser hides internal audio drivers.' }}
+          {{ hasAnyInternalDriver ? t('dashboard.probe.noInternalDetected') : t('dashboard.probe.browserHidesDrivers') }}
         </p>
-        <p class="mt-0.5 text-amber-100/90">
+        <p class="mt-0.5 text-amber-100">
           {{
             !hasAnyInternalDriver
-              ? 'Brave, Chrome, and Edge block direct system loopback drivers by default. Click Use Tab / System Share below and enable "Share audio" to listen to system sound.'
+              ? t('dashboard.probe.browserBlocksHint')
               : activeExternalRows.length
-                ? 'Only an external microphone picked up sound. Check that your output is unmuted and click Scan Again, or use Tab / System Share.'
-                : 'All internal drivers were silent. Unmute your speakers or headphones and click Scan Again, or use Tab / System Share.'
+                ? t('dashboard.probe.onlyExternalHint')
+                : t('dashboard.probe.allSilentHint')
           }}
         </p>
       </div>
 
-      <!-- Footer (never auto-closes; user clicks Close when done) -->
+      <!-- Footer -->
       <div class="mt-6 flex flex-wrap items-center justify-end gap-2.5">
         <BaseButton size="sm" variant="outlineLight" @click="useTabShare">
-          Use Tab / System Share
+          {{ t('dashboard.probe.useTabShare') }}
         </BaseButton>
         <button
           v-if="!isScanning"
           type="button"
-          class="rounded-xl bg-gradient-to-r from-[#b7d894] via-[#c3e2a2] to-[#a7cb82] px-4 py-2 text-xs font-bold text-back-prime shadow-sm transition hover:brightness-105"
+          class="cursor-pointer rounded-full bg-gradient-to-r from-[#E0F8C7] via-[#c5e5a2] to-[#B7D894] px-5 py-2.5 text-xs font-extrabold text-back-prime shadow-[0_6px_18px_rgba(183,216,148,0.28)] transition-all duration-200 hover:-translate-y-0.5 hover:brightness-108 hover:shadow-[0_10px_24px_rgba(183,216,148,0.45)]"
           @click="runScan"
         >
-          {{ scanDone ? 'Scan Again' : 'Start Scan' }}
+          {{ scanDone ? t('dashboard.probe.scanAgain') : t('dashboard.probe.startScan') }}
         </button>
         <BaseButton size="sm" variant="ghost" @click="close">
-          {{ scanDone ? 'Done' : 'Close' }}
+          {{ scanDone ? t('common.done') : t('common.close') }}
         </BaseButton>
       </div>
     </div>

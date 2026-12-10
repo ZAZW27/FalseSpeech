@@ -1,74 +1,39 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { useI18n } from '@/assets/js/i18n'
 
 const STORAGE_KEY = 'fs_dashboard_tutorial_seen_v1'
+const { t } = useI18n()
 
-const ALL_STEPS = [
-  {
-    id: 'welcome',
-    target: null,
-    title: 'Welcome to False Speech Dashboard',
-    body: 'This quick walkthrough explains how to screen live calls or pre-recorded meetings, auto-detect your audio driver, enable hands-free AI alerts, and review your daily activity. You can replay this guide anytime using the Tutorial button in the bottom-right corner.',
-  },
-  {
-    id: 'source-toggle',
-    target: '[data-tour="source-toggle"]',
-    title: 'Live vs Recorded Mode',
-    body: 'Switch between Live for real-time audio screening and Recorded to drag and drop meeting or voice files. Recorded files are processed in browser RAM and streamed in lossless 16 kHz chunks, with Manual Split and Auto-Split Speakers to separate multi-speaker conversations into individual sessions.',
-  },
-  {
-    id: 'play-control',
-    target: '[data-tour="play-control"]',
-    title: 'Start and Stop Listening',
-    body: 'Press the Play button to start real-time deepfake voice screening. Watch the volume bar move to confirm audio is coming through. When you stop listening, every chunk recorded during that run is saved together as one session in Detection History.',
-  },
-  {
-    id: 'auto-detect',
-    target: '[data-tour="auto-detect"]',
-    title: 'Auto-Detect Audio Driver',
-    body: 'Not sure which input captures your system audio? Click Auto-Detect to play a short test sound and scan every driver on your computer. Working drivers are marked with a green dot and tagged as Internal (system audio) or External (microphone).',
-  },
-  {
-    id: 'capture-controls',
-    target: '[data-tour="capture-controls"]',
-    title: 'Capture Mode, Input, and Chunk Size',
-    body: 'Use Mode A to capture directly from an internal system loopback or monitor driver, or switch to Mode B to share any browser tab or system audio across Chrome, Brave, Edge, and Firefox. Adjust Chunk Size (1s to 15s) to balance faster updates against longer voice context. Your choices are saved automatically.',
-  },
-  {
-    id: 'verdict-panel',
-    target: '[data-tour="verdict-panel"]',
-    title: 'Live Detection Verdict',
-    body: 'Each analyzed audio chunk updates this panel with a REAL, FAKE, UNCERTAIN, or SILENT verdict along with the AI fake probability score. Use this during live interviews, calls, or media playback to spot synthetic voices immediately.',
-  },
-  {
-    id: 'alerts-toggle',
-    target: '[data-tour="alerts-toggle"]',
-    title: 'Hands-Free Desktop AI Alerts',
-    body: 'Enable Alerts if you are running False Speech in a background tab during a Zoom or Google Meet call. When 2 consecutive chunks detect an AI voice, False Speech sends a desktop notification banner and a subtle chime so you do not have to watch this tab.',
-  },
-  {
-    id: 'terminal-toggle',
-    target: '[data-tour="terminal-toggle"]',
-    title: 'Optional Live Terminal',
-    body: 'Click Show Terminal if you want to inspect technical connection logs, chunk sizes, session IDs, and raw scores in real time. Keep it hidden for a cleaner workspace. Your preference is remembered between visits.',
-  },
-  {
-    id: 'stats-row',
-    target: '[data-tour="stats-row"]',
-    title: 'Daily Quota, Stats, and Session History',
-    body: 'Track your daily listening time, total checks, AI voices flagged, and human voices verified here. Scroll down to view your 7-day activity chart and live session table, or open Detection History in the sidebar to inspect risk timelines, add HR notes, export reports, or share verified links.',
-  },
+const STEP_DEFS = [
+  { id: 'welcome', key: 'welcome', target: null },
+  { id: 'source-toggle', key: 'sourceToggle', target: '[data-tour="source-toggle"]' },
+  { id: 'play-control', key: 'playControl', target: '[data-tour="play-control"]' },
+  { id: 'auto-detect', key: 'autoDetect', target: '[data-tour="auto-detect"]' },
+  { id: 'capture-controls', key: 'captureControls', target: '[data-tour="capture-controls"]' },
+  { id: 'verdict-panel', key: 'verdictPanel', target: '[data-tour="verdict-panel"]' },
+  { id: 'alerts-toggle', key: 'alertsToggle', target: '[data-tour="alerts-toggle"]' },
+  { id: 'terminal-toggle', key: 'terminalToggle', target: '[data-tour="terminal-toggle"]' },
+  { id: 'stats-row', key: 'statsRow', target: '[data-tour="stats-row"]' },
 ]
 
 const isOpen = ref(false)
 const stepIndex = ref(0)
-const activeSteps = ref([])
+const activeStepDefs = ref([])
 const spotlightRect = ref(null)
 const viewport = ref({ width: 1280, height: 800 })
 
-const currentStep = computed(() => activeSteps.value[stepIndex.value] || null)
+const currentStep = computed(() => {
+  const def = activeStepDefs.value[stepIndex.value]
+  if (!def) return null
+  return {
+    ...def,
+    title: t(`dashboard.tutorial.steps.${def.key}.title`),
+    body: t(`dashboard.tutorial.steps.${def.key}.body`),
+  }
+})
 const isFirst = computed(() => stepIndex.value === 0)
-const isLast = computed(() => stepIndex.value >= activeSteps.value.length - 1)
+const isLast = computed(() => stepIndex.value >= activeStepDefs.value.length - 1)
 
 const updateViewport = () => {
   if (typeof window === 'undefined') return
@@ -78,8 +43,8 @@ const updateViewport = () => {
 }
 
 const buildAvailableSteps = () => {
-  if (typeof document === 'undefined') return ALL_STEPS
-  return ALL_STEPS.filter((step) => !step.target || Boolean(document.querySelector(step.target)))
+  if (typeof document === 'undefined') return STEP_DEFS
+  return STEP_DEFS.filter((step) => !step.target || Boolean(document.querySelector(step.target)))
 }
 
 const measureCurrentTarget = async (scroll = false) => {
@@ -125,10 +90,9 @@ const spotlightStyle = computed(() => {
 const tooltipStyle = computed(() => {
   const vw = viewport.value.width
   const vh = viewport.value.height
-  const cardWidth = Math.min(400, vw - 32)
+  const cardWidth = Math.min(410, vw - 32)
   const r = spotlightRect.value
 
-  // Centered modal card when step has no specific target
   if (!r) {
     return {
       width: `${cardWidth}px`,
@@ -139,7 +103,7 @@ const tooltipStyle = computed(() => {
   }
 
   const gap = 16
-  const estHeight = 250
+  const estHeight = 265
   const spaceBelow = vh - (r.top + r.height)
   const placeAbove = spaceBelow < estHeight && r.top > estHeight
 
@@ -163,8 +127,8 @@ const markSeen = () => {
 }
 
 const startTutorial = async () => {
-  activeSteps.value = buildAvailableSteps()
-  if (!activeSteps.value.length) return
+  activeStepDefs.value = buildAvailableSteps()
+  if (!activeStepDefs.value.length) return
   stepIndex.value = 0
   isOpen.value = true
   await nextTick()
@@ -234,20 +198,20 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <!-- Fixed bottom-right floating replay button (Dashboard only) -->
+  <!-- Fixed bottom-right floating replay button -->
   <button
     type="button"
-    class="fixed bottom-6 right-6 z-40 inline-flex items-center gap-2 rounded-full border-2 border-back-secondary bg-back-prime px-4 py-2.5 text-xs font-bold text-slate-100 shadow-[0_12px_32px_rgba(0,0,0,0.45)] transition hover:border-brand-green/60 hover:text-brand-green"
-    aria-label="Open dashboard tutorial"
+    class="fixed bottom-6 right-6 z-40 inline-flex cursor-pointer items-center gap-2 rounded-full border border-brand-green/50 bg-back-prime px-4 py-2.5 text-xs font-extrabold text-white shadow-[0_12px_32px_rgba(0,0,0,0.5)] transition-all duration-200 hover:-translate-y-0.5 hover:border-brand-green hover:bg-back-secondary hover:text-secondary hover:shadow-[0_16px_38px_rgba(183,216,148,0.24)]"
+    :aria-label="t('dashboard.tutorial.openAria')"
     @click="startTutorial"
   >
     <span
-      class="flex size-5 items-center justify-center rounded-full border border-white/25 bg-white/10 text-[11px] font-extrabold text-slate-100"
+      class="flex size-5 items-center justify-center rounded-full bg-brand-green/25 text-[11px] font-extrabold text-brand-green"
       aria-hidden="true"
     >
       ?
     </span>
-    <span>Tutorial</span>
+    <span>{{ t('dashboard.tutorial.button') }}</span>
   </button>
 
   <!-- Interactive Spotlight Tutorial Overlay -->
@@ -260,76 +224,79 @@ onBeforeUnmount(() => {
         aria-modal="true"
         :aria-label="currentStep.title"
       >
-        <!-- Backdrop when no target element is spotlighted -->
         <div
           v-if="!spotlightStyle"
-          class="absolute inset-0 bg-black/70 backdrop-blur-[2px]"
+          class="absolute inset-0 bg-black/75 backdrop-blur-[2px]"
           @click="finishTutorial"
         />
 
-        <!-- Spotlight Cutout Ring around the active dashboard widget -->
         <div
           v-else
-          class="pointer-events-none fixed rounded-2xl border-2 border-brand-green/85 transition-all duration-300 ease-out"
+          class="pointer-events-none fixed rounded-2xl border-2 border-brand-green transition-all duration-300 ease-out"
           :style="{
             ...spotlightStyle,
-            boxShadow: '0 0 0 9999px rgba(10, 14, 22, 0.74), 0 0 28px rgba(183, 216, 148, 0.25)',
+            boxShadow: '0 0 0 9999px rgba(10, 14, 22, 0.78), 0 0 32px rgba(183, 216, 148, 0.35)',
           }"
         />
 
-        <!-- Clickable shield outside tooltip so clicks don't accidentally trigger underlying buttons -->
         <div v-if="spotlightStyle" class="absolute inset-0" @click="finishTutorial" />
 
         <!-- Floating Step Card -->
         <div
-          class="fixed z-10 rounded-2xl border-2 border-back-secondary bg-back-prime p-5 text-slate-100 shadow-[0_24px_60px_rgba(0,0,0,0.65)] transition-all duration-300 ease-out"
+          class="fixed z-10 rounded-2xl border border-brand-green/45 bg-gradient-to-b from-[#293245] to-back-prime p-5 text-white shadow-[0_24px_64px_rgba(0,0,0,0.72)] transition-all duration-300 ease-out"
           :style="tooltipStyle"
           @click.stop
         >
           <div class="flex items-center justify-between gap-3">
-            <span class="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-              Step {{ stepIndex + 1 }} of {{ activeSteps.length }}
+            <span class="rounded-full border border-brand-green/40 bg-brand-green/15 px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider text-secondary">
+              {{
+                t('dashboard.tutorial.stepOf', {
+                  current: stepIndex + 1,
+                  total: activeStepDefs.length,
+                })
+              }}
             </span>
             <button
               type="button"
-              class="text-xs font-semibold text-slate-400 transition hover:text-slate-100"
+              class="cursor-pointer rounded-lg px-2 py-0.5 text-xs font-bold text-slate-200 transition hover:bg-white/10 hover:text-white"
               @click="finishTutorial"
             >
-              Skip
+              {{ t('common.skip') }}
             </button>
           </div>
 
           <!-- Progress segments -->
-          <div class="mt-2.5 flex gap-1.5" aria-hidden="true">
+          <div class="mt-3 flex gap-1.5" aria-hidden="true">
             <span
-              v-for="(s, idx) in activeSteps"
+              v-for="(s, idx) in activeStepDefs"
               :key="s.id"
               :class="[
-                'h-1 flex-1 rounded-full transition-colors duration-300',
+                'h-1.5 flex-1 rounded-full transition-colors duration-300',
                 idx <= stepIndex ? 'bg-brand-green' : 'bg-white/15',
               ]"
             />
           </div>
 
-          <h3 class="mt-4 text-base font-bold text-slate-100">{{ currentStep.title }}</h3>
-          <p class="mt-2 text-xs leading-relaxed text-slate-300">{{ currentStep.body }}</p>
+          <h3 class="mt-4 text-base font-extrabold text-white">{{ currentStep.title }}</h3>
+          <p class="mt-2 text-xs font-medium leading-relaxed text-slate-100">{{ currentStep.body }}</p>
+          <p class="mt-3 text-[11px] text-slate-300">{{ t('dashboard.tutorial.kbdHint') }}</p>
 
-          <div class="mt-5 flex items-center justify-between gap-2">
+          <div class="mt-4 flex items-center justify-between gap-2">
             <button
               type="button"
               :disabled="isFirst"
-              class="rounded-xl border border-white/15 bg-white/5 px-3.5 py-2 text-xs font-semibold text-slate-200 transition hover:bg-white/15 disabled:opacity-35"
+              class="cursor-pointer rounded-xl border border-white/25 bg-white/[0.06] px-3.5 py-2 text-xs font-bold text-slate-100 transition hover:-translate-y-0.5 hover:border-white/45 hover:bg-white/15 disabled:pointer-events-none disabled:opacity-35"
               @click="prevStep"
             >
-              Back
+              {{ t('common.back') }}
             </button>
 
             <button
               type="button"
-              class="rounded-xl bg-gradient-to-r from-[#b7d894] via-[#c3e2a2] to-[#a7cb82] px-4 py-2 text-xs font-bold text-back-prime shadow-sm transition hover:brightness-105"
+              class="cursor-pointer rounded-xl bg-gradient-to-r from-[#E0F8C7] via-[#c5e5a2] to-[#B7D894] px-4 py-2 text-xs font-extrabold text-back-prime shadow-[0_6px_18px_rgba(183,216,148,0.28)] transition hover:-translate-y-0.5 hover:brightness-108 hover:shadow-[0_10px_24px_rgba(183,216,148,0.45)]"
               @click="nextStep"
             >
-              {{ isLast ? 'Finish' : 'Next' }}
+              {{ isLast ? t('common.finish') : t('common.next') }}
             </button>
           </div>
         </div>

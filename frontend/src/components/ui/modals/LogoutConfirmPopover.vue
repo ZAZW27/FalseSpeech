@@ -1,4 +1,6 @@
 <script setup>
+import { useI18n } from '@/assets/js/i18n'
+
 defineProps({
   open: { type: Boolean, default: false },
   busy: { type: Boolean, default: false },
@@ -6,6 +8,8 @@ defineProps({
 })
 
 defineEmits(['cancel', 'confirm'])
+
+const { t } = useI18n()
 </script>
 
 <template>
@@ -14,27 +18,27 @@ defineEmits(['cancel', 'confirm'])
       v-if="open"
       role="menu"
       :class="[
-        'absolute z-50 rounded-2xl border-2 border-back-secondary bg-back-prime p-3.5 text-left shadow-[0_18px_45px_rgba(0,0,0,0.55)]',
+        'absolute z-50 rounded-2xl border border-white/20 bg-back-prime p-4 text-left shadow-[0_18px_45px_rgba(0,0,0,0.6)]',
         positionClass,
       ]"
     >
-      <p class="text-xs font-bold text-slate-100">Log out of False Speech?</p>
-      <p class="mt-0.5 text-[11px] leading-relaxed text-slate-400">Your local session will be cleared.</p>
-      <div class="mt-3 flex items-center justify-end gap-2">
+      <p class="text-xs font-extrabold text-white">{{ t('logoutPopover.title') }}</p>
+      <p class="mt-1 text-xs leading-relaxed text-slate-200">{{ t('logoutPopover.subtitle') }}</p>
+      <div class="mt-3.5 flex items-center justify-end gap-2">
         <button
           type="button"
-          class="rounded-xl border border-white/15 bg-white/5 px-3 py-1.5 text-xs font-semibold text-slate-200 transition hover:bg-white/15 hover:text-white"
+          class="cursor-pointer rounded-xl border border-white/25 bg-white/[0.06] px-3 py-1.5 text-xs font-bold text-slate-100 transition hover:border-white/45 hover:bg-white/15 hover:text-white"
           @click="$emit('cancel')"
         >
-          Cancel
+          {{ t('common.cancel') }}
         </button>
         <button
           type="button"
           :disabled="busy"
-          class="rounded-xl border border-red-400/40 bg-red-500/20 px-3 py-1.5 text-xs font-bold text-red-200 transition hover:border-red-400/70 hover:bg-red-500/35 disabled:opacity-50"
+          class="cursor-pointer rounded-xl border border-red-400/50 bg-red-500/25 px-3 py-1.5 text-xs font-bold text-red-100 transition hover:border-red-400/80 hover:bg-red-500/40 disabled:opacity-50"
           @click="$emit('confirm')"
         >
-          {{ busy ? 'Logging out...' : 'Log out' }}
+          {{ busy ? t('logoutPopover.busy') : t('logoutPopover.confirm') }}
         </button>
       </div>
     </div>

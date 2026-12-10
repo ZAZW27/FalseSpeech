@@ -1,13 +1,19 @@
+import { getLocaleTag, t } from '@/assets/js/i18n'
+
 // 6120 -> "1h 42m", 18000 -> "5h", 2520 -> "42m", 45 -> "45s"
 export const formatDuration = (totalSeconds) => {
   const seconds = Math.max(0, Math.round(Number(totalSeconds) || 0))
   const h = Math.floor(seconds / 3600)
   const m = Math.floor((seconds % 3600) / 60)
+  const isId = getLocaleTag() === 'id-ID'
+  const hUnit = isId ? 'j' : 'h'
+  const mUnit = 'm'
+  const sUnit = isId ? 'd' : 's'
 
-  if (h > 0 && m > 0) return `${h}h ${m}m`
-  if (h > 0) return `${h}h`
-  if (m > 0) return `${m}m`
-  return `${seconds}s`
+  if (h > 0 && m > 0) return `${h}${hUnit} ${m}${mUnit}`
+  if (h > 0) return `${h}${hUnit}`
+  if (m > 0) return `${m}${mUnit}`
+  return `${seconds}${sUnit}`
 }
 
 // used / limit as a whole number between 0 and 100.
@@ -45,20 +51,22 @@ export const formatSessionTime = (iso, now = new Date()) => {
   const date = new Date(iso)
   if (Number.isNaN(date.getTime())) return '-'
 
-  const time = date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })
+  const locale = getLocaleTag()
+  const time = date.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit', hour12: false })
   const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1)
 
-  if (dayKey(date) === dayKey(now)) return `Today, ${time}`
-  if (dayKey(date) === dayKey(yesterday)) return `Yesterday, ${time}`
-  return `${date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}, ${time}`
+  if (dayKey(date) === dayKey(now)) return `${t('common.today')}, ${time}`
+  if (dayKey(date) === dayKey(yesterday)) return `${t('common.yesterday')}, ${time}`
+  return `${date.toLocaleDateString(locale, { month: 'short', day: 'numeric' })}, ${time}`
 }
 
-// ISO string -> "Oct 20, 2026 - 10:00 AM"
+// ISO string -> "Oct 20, 2026 - 10:00 AM" (or localized ID format)
 export const formatDateTime = (iso) => {
   const date = new Date(iso)
   if (Number.isNaN(date.getTime())) return '-'
-  const day = date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
-  const time = date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true })
+  const locale = getLocaleTag()
+  const day = date.toLocaleDateString(locale, { month: 'short', day: 'numeric', year: 'numeric' })
+  const time = date.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit', hour12: locale === 'en-US' })
   return `${day} - ${time}`
 }
 
@@ -68,9 +76,13 @@ export const formatSessionDuration = (totalSeconds) => {
   const h = Math.floor(seconds / 3600)
   const m = Math.floor((seconds % 3600) / 60)
   const s = seconds % 60
-  if (h > 0) return m > 0 ? `${h}h ${m}m` : `${h}h`
-  if (m > 0) return s > 0 ? `${m}m ${s}s` : `${m}m`
-  return `${s}s`
+  const isId = getLocaleTag() === 'id-ID'
+  const hUnit = isId ? 'j' : 'h'
+  const mUnit = 'm'
+  const sUnit = isId ? 'd' : 's'
+  if (h > 0) return m > 0 ? `${h}${hUnit} ${m}${mUnit}` : `${h}${hUnit}`
+  if (m > 0) return s > 0 ? `${m}${mUnit} ${s}${sUnit}` : `${m}${mUnit}`
+  return `${s}${sUnit}`
 }
 
 // 0.452 -> 45.2

@@ -9,15 +9,14 @@ const index = ref(0)
 let timer = null
 
 export function useListeningSession() {
-  const result = computed(() => heroResults[index.value])
+  const result = computed(() => heroResults.value[index.value])
 
-  // Simulated cycle. Replace with the real streaming API when the backend exists.
   const start = () => {
     index.value = 0
     isOpen.value = true
     clearInterval(timer)
     timer = setInterval(() => {
-      index.value = (index.value + 1) % heroResults.length
+      index.value = (index.value + 1) % heroResults.value.length
     }, ROTATE_MS)
   }
 

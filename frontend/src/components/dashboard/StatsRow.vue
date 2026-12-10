@@ -1,9 +1,9 @@
 <script setup>
 import { computed } from 'vue'
+import { useI18n } from '@/assets/js/i18n'
 import { formatDuration, toPercent } from '@/assets/js/format'
 import StatCard from '@/components/ui/cards/StatCard.vue'
 
-// Everything here is derived from /api/users/me and /api/history.
 const props = defineProps({
   usedSeconds: { type: Number, default: 0 },
   limitSeconds: { type: Number, default: 0 },
@@ -11,6 +11,8 @@ const props = defineProps({
   ai: { type: Number, default: 0 },
   human: { type: Number, default: 0 },
 })
+
+const { t } = useI18n()
 
 const share = (count) => (props.total ? Math.round((count / props.total) * 100) : 0)
 
@@ -21,36 +23,39 @@ const cards = computed(() => {
       id: 'listening',
       icon: 'history',
       tone: 'blue',
-      label: 'Listening today',
+      label: t('dashboard.stats.listeningToday'),
       value: formatDuration(props.usedSeconds),
-      sub: `of ${formatDuration(props.limitSeconds)} daily limit, ${used}% used`,
+      sub: t('dashboard.stats.ofDailyLimit', {
+        limit: formatDuration(props.limitSeconds),
+        pct: used,
+      }),
       progress: used,
     },
     {
       id: 'checks',
       icon: 'pen',
       tone: 'cyan',
-      label: 'Total checks',
+      label: t('dashboard.stats.totalChecks'),
       value: props.total,
-      sub: 'All recorded sessions',
+      sub: t('dashboard.stats.allSessions'),
       progress: null,
     },
     {
       id: 'ai',
       icon: 'flag',
       tone: 'danger',
-      label: 'AI voices flagged',
+      label: t('dashboard.stats.aiFlagged'),
       value: props.ai,
-      sub: `${share(props.ai)}% of all checks`,
+      sub: t('dashboard.stats.ofAllChecks', { pct: share(props.ai) }),
       progress: null,
     },
     {
       id: 'human',
       icon: 'user',
       tone: 'success',
-      label: 'Human voices',
+      label: t('dashboard.stats.humanVoices'),
       value: props.human,
-      sub: `${share(props.human)}% of all checks`,
+      sub: t('dashboard.stats.ofAllChecks', { pct: share(props.human) }),
       progress: null,
     },
   ]

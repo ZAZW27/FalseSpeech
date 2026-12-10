@@ -1,5 +1,6 @@
 <script setup>
 import { computed, ref } from 'vue'
+import { useI18n } from '@/assets/js/i18n'
 import { ratioToPercent } from '@/assets/js/format'
 
 const props = defineProps({
@@ -7,7 +8,8 @@ const props = defineProps({
   selectedChunkId: { type: [Number, String], default: null },
 })
 
-const emit = defineEmits(['select-chunk'])
+defineEmits(['select-chunk'])
+const { t } = useI18n()
 
 const hoveredIdx = ref(null)
 
@@ -86,80 +88,83 @@ const formatTime = (iso) => {
 </script>
 
 <template>
-  <div
-    v-if="points.length"
-    class="mt-3.5 rounded-xl border border-white/10 bg-back-prime/70 p-4"
-  >
-    <!-- Header & Active Readout -->
+  <div v-if="points.length" class="mt-3.5 rounded-xl border border-white/15 bg-back-prime/75 p-4">
     <div class="flex flex-wrap items-center justify-between gap-2">
       <div>
-        <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-          Session Risk Timeline
+        <p class="text-[11px] font-bold uppercase tracking-wider text-slate-200">
+          {{ t('history.timeline.title') }}
         </p>
-        <p class="mt-0.5 text-xs text-slate-300">
+        <p class="mt-0.5 text-xs text-slate-200">
           <template v-if="activePoint">
-            <span class="font-bold text-slate-100">Chunk #{{ activePoint.offset }}</span>
-            <span v-if="formatTime(activePoint.recordedAt)" class="text-slate-400">
+            <span class="font-bold text-white">
+              {{ t('history.timeline.chunkLabel', { offset: activePoint.offset }) }}
+            </span>
+            <span v-if="formatTime(activePoint.recordedAt)" class="text-slate-300">
               &bull; {{ formatTime(activePoint.recordedAt) }}
             </span>
-            <span class="text-slate-400"> &bull; </span>
-            <span :class="activePoint.isFake ? 'font-bold text-red-300' : 'font-bold text-brand-green'">
-              {{ activePoint.pct }}% AI Risk ({{ activePoint.isFake ? 'AI / Fake' : 'Human' }})
+            <span class="text-slate-300"> &bull; </span>
+            <span :class="activePoint.isFake ? 'font-bold text-danger' : 'font-bold text-brand-green'">
+              {{
+                t('history.timeline.aiRiskReadout', {
+                  pct: activePoint.pct,
+                  verdict: activePoint.isFake ? t('history.item.chipAi') : t('history.item.chipHuman'),
+                })
+              }}
             </span>
           </template>
           <template v-else-if="peakPoint">
-            Peak risk at <span class="font-bold text-slate-100">Chunk #{{ peakPoint.offset }}</span>
-            ({{ peakPoint.pct }}%). Hover or click any point to inspect.
+            {{ t('history.timeline.peakAt') }}
+            <span class="font-bold text-white">
+              {{ t('history.timeline.chunkLabel', { offset: peakPoint.offset }) }}
+            </span>
+            {{ t('history.timeline.hoverInspect', { pct: peakPoint.pct }) }}
           </template>
         </p>
       </div>
 
-      <div class="flex items-center gap-3 text-[11px] text-slate-400">
+      <div class="flex items-center gap-3 text-[11px] font-medium text-slate-200">
         <span class="inline-flex items-center gap-1.5">
           <span class="size-2 rounded-full bg-danger" />
-          AI Flagged (&ge;50%)
+          {{ t('history.timeline.legendAi') }}
         </span>
         <span class="inline-flex items-center gap-1.5">
           <span class="size-2 rounded-full bg-brand-green" />
-          Human (&lt;50%)
+          {{ t('history.timeline.legendHuman') }}
         </span>
       </div>
     </div>
 
-    <!-- Interactive SVG Sparkline + Chunk Bars -->
     <div class="mt-3 w-full">
       <svg
         viewBox="0 0 640 104"
         class="h-[104px] w-full overflow-visible"
         role="img"
-        aria-label="Session AI risk timeline across chunks"
+        :aria-label="t('history.timeline.title')"
       >
         <defs>
           <linearGradient id="fs-risk-area" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stop-color="#B7D894" stop-opacity="0.22" />
+            <stop offset="0%" stop-color="#B7D894" stop-opacity="0.24" />
             <stop offset="100%" stop-color="#B7D894" stop-opacity="0.01" />
           </linearGradient>
         </defs>
 
-        <!-- 50% threshold reference line -->
         <line
           x1="14"
           y1="52"
           x2="626"
           y2="52"
-          stroke="rgba(255,255,255,0.16)"
+          stroke="rgba(255,255,255,0.22)"
           stroke-dasharray="4 4"
           stroke-width="1"
         />
-        <text x="624" y="47" text-anchor="end" fill="#94a3b8" font-size="9">50% threshold</text>
+        <text x="624" y="47" text-anchor="end" fill="#cbd5e1" font-size="9">
+          {{ t('history.timeline.threshold') }}
+        </text>
 
-        <!-- Baseline -->
-        <line x1="14" y1="90" x2="626" y2="90" stroke="rgba(255,255,255,0.08)" stroke-width="1" />
+        <line x1="14" y1="90" x2="626" y2="90" stroke="rgba(255,255,255,0.12)" stroke-width="1" />
 
-        <!-- Soft area fill under trend line -->
         <path v-if="areaPath" :d="areaPath" fill="url(#fs-risk-area)" />
 
-        <!-- Per-chunk bars -->
         <g v-for="pt in points" :key="`bar-${pt.key}`">
           <rect
             :x="pt.x - barWidth / 2"
@@ -167,7 +172,7 @@ const formatTime = (iso) => {
             :width="barWidth"
             :height="pt.barHeight"
             rx="3"
-            :fill="pt.isFake ? 'rgba(255, 150, 161, 0.45)' : 'rgba(183, 216, 148, 0.35)'"
+            :fill="pt.isFake ? 'rgba(255, 150, 161, 0.5)' : 'rgba(183, 216, 148, 0.4)'"
             :opacity="hoveredIdx === null || hoveredIdx === pt.idx ? 1 : 0.45"
             class="cursor-pointer transition-opacity duration-150"
             @mouseenter="hoveredIdx = pt.idx"
@@ -176,19 +181,17 @@ const formatTime = (iso) => {
           />
         </g>
 
-        <!-- Trend polyline -->
         <polyline
           v-if="points.length > 1"
           :points="polylinePoints"
           fill="none"
-          stroke="rgba(226, 232, 240, 0.7)"
+          stroke="rgba(241, 245, 249, 0.78)"
           stroke-width="1.75"
           stroke-linejoin="round"
           stroke-linecap="round"
           class="pointer-events-none"
         />
 
-        <!-- Interactive nodes -->
         <g v-for="pt in points" :key="`dot-${pt.key}`">
           <circle
             :cx="pt.x"
@@ -205,11 +208,14 @@ const formatTime = (iso) => {
         </g>
       </svg>
 
-      <!-- Axis labels -->
-      <div class="mt-1 flex items-center justify-between text-[10px] tabular-nums text-slate-500">
-        <span>Chunk #{{ points[0].offset }}</span>
-        <span v-if="points.length > 2">Chunk #{{ points[Math.floor(points.length / 2)].offset }}</span>
-        <span v-if="points.length > 1">Chunk #{{ points[points.length - 1].offset }}</span>
+      <div class="mt-1 flex items-center justify-between text-[10px] font-medium tabular-nums text-slate-300">
+        <span>{{ t('history.timeline.chunkLabel', { offset: points[0].offset }) }}</span>
+        <span v-if="points.length > 2">
+          {{ t('history.timeline.chunkLabel', { offset: points[Math.floor(points.length / 2)].offset }) }}
+        </span>
+        <span v-if="points.length > 1">
+          {{ t('history.timeline.chunkLabel', { offset: points[points.length - 1].offset }) }}
+        </span>
       </div>
     </div>
   </div>

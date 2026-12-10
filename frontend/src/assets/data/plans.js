@@ -1,84 +1,66 @@
-export const pricingHeader = {
-  eyebrow: 'Subscriptions',
-  title: 'Pick the plan that fits how you listen.',
-  description:
-    'Start free, upgrade when you need more minutes, deeper detail, or the Android widget.',
-}
+import { computed } from 'vue'
+import { t } from '@/assets/js/i18n'
 
-// Used by the Subscription section (list) and the Detail page (/detail/:id).
-export const plans = [
+export const pricingHeader = computed(() => ({
+  eyebrow: t('pricing.eyebrow'),
+  title: t('pricing.title'),
+  description: t('pricing.description'),
+}))
+
+// Used by the Landing Subscription section, Plan & Billing (/plan), and Plan Detail (/detail/:id).
+export const plans = computed(() => [
   {
     id: 'free',
-    name: 'Free',
+    tier: 'free',
+    name: t('pricing.plans.free.name'),
     price: 'Rp0',
-    period: 'forever',
+    period: t('pricing.plans.free.period'),
     featured: false,
-    tag: null,
-    summary: 'A no-cost way to try live voice checking.',
-    description:
-      'Free gives you ten minutes of live listening every day with a plain TRUE or FALSE answer. It is the quickest way to see how False Speech behaves on your own calls.',
-    features: [
-      '10 minutes per day',
-      'TRUE / FALSE result only',
-      'Standard processing queue',
-      'Web dashboard',
-    ],
-    cta: { label: 'Get started', variant: 'outline' },
+    tag: t('pricing.plans.free.tag') || null,
+    summary: t('pricing.plans.free.summary'),
+    description: t('pricing.plans.free.description'),
+    features: t('pricing.plans.free.features'),
+    cta: { label: t('pricing.plans.free.ctaLabel'), variant: 'outlineLight' },
   },
   {
     id: 'pro',
-    name: 'Pro',
+    tier: 'pro',
+    name: t('pricing.plans.pro.name'),
     price: 'Rp49.000',
-    period: 'per month',
+    period: t('pricing.plans.pro.period'),
     featured: false,
-    tag: null,
-    summary: 'More listening time and a confidence score.',
-    description:
-      'Pro extends listening to five hours per day and adds a confidence score to every verdict. Your audio is processed in the high-priority queue, so answers arrive faster.',
-    features: [
-      '5 hours per day',
-      'Confidence score',
-      'High-priority processing',
-      'Web dashboard',
-    ],
-    cta: { label: 'Choose Pro', variant: 'dark' },
+    tag: t('pricing.plans.pro.tag') || null,
+    summary: t('pricing.plans.pro.summary'),
+    description: t('pricing.plans.pro.description'),
+    features: t('pricing.plans.pro.features'),
+    cta: { label: t('pricing.plans.pro.ctaLabel'), variant: 'primary' },
   },
   {
     id: 'pro-max',
-    name: 'Pro Max',
+    tier: 'pro_max',
+    name: t('pricing.plans.proMax.name'),
     price: 'Rp99.000',
-    period: 'per month',
+    period: t('pricing.plans.proMax.period'),
     featured: true,
-    tag: 'Most popular',
-    summary: 'Long sessions, top priority, and the Android widget.',
-    description:
-      'Pro Max gives you twelve hours of listening per day, the highest processing priority, and an Android app with a home-screen widget. One tap starts a session, one tap stops it.',
-    features: [
-      '12 hours per day',
-      'Confidence score',
-      'Highest-priority processing',
-      'Android app & home widget',
-    ],
-    cta: { label: 'Choose Pro Max', variant: 'primary' },
+    tag: t('pricing.plans.proMax.tag') || null,
+    summary: t('pricing.plans.proMax.summary'),
+    description: t('pricing.plans.proMax.description'),
+    features: t('pricing.plans.proMax.features'),
+    cta: { label: t('pricing.plans.proMax.ctaLabel'), variant: 'primary' },
   },
   {
     id: 'lifetime',
-    name: 'Lifetime',
+    tier: 'lifetime',
+    name: t('pricing.plans.lifetime.name'),
     price: 'Rp2.499.000',
-    period: 'one-time payment',
+    period: t('pricing.plans.lifetime.period'),
     featured: false,
-    tag: null,
-    summary: 'Pay once and keep every Pro Max feature.',
-    description:
-      'Lifetime removes the daily limit under a fair-usage policy and includes everything in Pro Max. You pay one time and keep access for good.',
-    features: [
-      'No daily limit (fair usage)',
-      'Android app & home widget',
-      'Highest-priority processing',
-      'Pay once, use for good',
-    ],
-    cta: { label: 'Get Lifetime', variant: 'dark' },
+    tag: t('pricing.plans.lifetime.tag') || null,
+    summary: t('pricing.plans.lifetime.summary'),
+    description: t('pricing.plans.lifetime.description'),
+    features: t('pricing.plans.lifetime.features'),
+    cta: { label: t('pricing.plans.lifetime.ctaLabel'), variant: 'primary' },
   },
-]
+])
 
-export const getPlanById = (id) => plans.find((plan) => plan.id === id) ?? null
+export const getPlanById = (id) => plans.value.find((plan) => plan.id === id) ?? null

@@ -3,14 +3,15 @@ import { computed, onBeforeUnmount, onMounted, provide, ref } from 'vue'
 import { RouterLink, useRoute, useRouter } from 'vue-router'
 import { brand } from '@/assets/data/site'
 import { authFetch, clearToken, getToken } from '@/assets/js/api'
+import { useI18n } from '@/assets/js/i18n'
 import { useBodyScrollLock } from '@/assets/js/useBodyScrollLock'
 import AppSidebar from '@/components/layout/AppSidebar.vue'
 import BaseButton from '@/components/ui/buttons/BaseButton.vue'
 import IconButton from '@/components/ui/buttons/IconButton.vue'
+import LanguageToggle from '@/components/ui/buttons/LanguageToggle.vue'
 import Icon from '@/components/ui/icons/Icon.vue'
 import PageSkeleton from '@/components/ui/skeletons/PageSkeleton.vue'
 
-// Default topbar text. Pages can replace it with the "topbar" slot.
 defineProps({
   title: { type: String, default: '' },
   subtitle: { type: String, default: '' },
@@ -18,6 +19,7 @@ defineProps({
 
 const route = useRoute()
 const router = useRouter()
+const { t } = useI18n()
 
 const skeletonVariant = computed(() => {
   const path = route.path || ''
@@ -38,7 +40,6 @@ const readCachedUser = () => {
   }
 }
 
-// GET /api/users/me -> { name, tier, quota_used, quota_limit, balance }
 const cachedInitial = getToken() ? readCachedUser() : null
 const user = ref(cachedInitial)
 const isLoading = ref(!cachedInitial)
@@ -67,7 +68,6 @@ const loadUser = async () => {
     const response = await authFetch('/api/users/me')
 
     if (response.status === 401) {
-      // Expired or invalid token.
       logout()
       return
     }
@@ -79,7 +79,6 @@ const loadUser = async () => {
       localStorage.setItem(USER_CACHE_KEY, JSON.stringify(fresh))
     } catch {}
 
-    // Automatically sync any pending Midtrans orders (covers mobile/desktop return if Midtrans callback URL didn't load)
     const hasPendingFlag = (() => {
       try {
         return localStorage.getItem('fs_pending_payment') === '1'
@@ -92,7 +91,7 @@ const loadUser = async () => {
     }
   } catch {
     if (!user.value) {
-      errorMessage.value = 'We could not load your account. Please check your connection and try again.'
+      errorMessage.value = t('layout.accountLoadError')
     }
   } finally {
     isLoading.value = false
@@ -131,16 +130,23 @@ const onVisibilityChange = () => {
   }
 }
 
-// Called by pages when the live stream reports new quota numbers.
 const updateQuota = (used, limit) => {
   if (!user.value) return
   user.value.quota_used = used
   if (limit != null) user.value.quota_limit = limit
 }
 
-// Child components can inject these instead of using the slot props.
+const updateAppUser = (patch) => {
+  if (!patch) return
+  user.value = user.value ? { ...user.value, ...patch } : patch
+  try {
+    localStorage.setItem(USER_CACHE_KEY, JSON.stringify(user.value))
+  } catch {}
+}
+
 provide('appUser', user)
 provide('updateQuota', updateQuota)
+provide('updateAppUser', updateAppUser)
 
 useBodyScrollLock(drawerOpen)
 onMounted(() => {
@@ -153,29 +159,38 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="min-h-screen overflow-x-clip bg-back-prime text-white lg:pl-[260px]">
+  <div class="min-h-screen overflow-x-clip bg-back-prime text-white lg:pl-[268px]">
     <!-- Desktop sidebar -->
-    <aside class="fixed inset-y-0 left-0 z-30 hidden w-[260px] border-r border-back-secondary bg-back-prime lg:block">
+    <aside class="fixed inset-y-0 left-0 z-30 hidden w-[268px] border-r border-white/15 bg-back-prime lg:block">
       <AppSidebar :user="user" @logout="logout" />
     </aside>
 
     <!-- Mobile navbar -->
     <header
-      class="sticky top-0 z-30 flex h-[72px] items-center justify-between border-b border-back-secondary bg-back-prime/90 px-5 backdrop-blur lg:hidden"
+      class="sticky top-0 z-30 flex h-[72px] items-center justify-between border-b border-white/15 bg-back-prime/95 px-5 backdrop-blur lg:hidden"
     >
-      <RouterLink to="/" class="flex items-center gap-2.5 text-lg font-bold">
+      <RouterLink to="/" class="flex items-center gap-2.5 text-lg font-bold text-white">
         <Icon name="logo" :size="28" />
         {{ brand.name }}
       </RouterLink>
-      <IconButton icon="menu" label="Open menu" @click="drawerOpen = true" />
+      <div class="flex items-center gap-2.5">
+        <LanguageToggle compact />
+        <IconButton icon="menu" :label="t('common.openMenu')" @click="drawerOpen = true" />
+      </div>
     </header>
 
     <!-- Mobile drawer -->
     <Teleport to="body">
-      <div v-if="drawerOpen" class="fixed inset-0 z-50 lg:hidden" role="dialog" aria-modal="true" aria-label="Menu">
-        <div class="absolute inset-0 animate-fade-in bg-back-prime/70 backdrop-blur-sm" @click="drawerOpen = false" />
+      <div
+        v-if="drawerOpen"
+        class="fixed inset-0 z-50 lg:hidden"
+        role="dialog"
+        aria-modal="true"
+        :aria-label="t('common.menu')"
+      >
+        <div class="absolute inset-0 animate-fade-in bg-black/70 backdrop-blur-sm" @click="drawerOpen = false" />
         <aside
-          class="absolute inset-y-0 left-0 w-[280px] max-w-[85vw] animate-fade-in border-r border-back-secondary bg-back-prime shadow-[20px_0_60px_rgba(0,0,0,0.5)]"
+          class="absolute inset-y-0 left-0 w-[284px] max-w-[85vw] animate-fade-in border-r border-white/15 bg-back-prime shadow-[20px_0_60px_rgba(0,0,0,0.55)]"
         >
           <AppSidebar :user="user" @navigate="drawerOpen = false" @logout="logout" />
         </aside>
@@ -188,8 +203,8 @@ onBeforeUnmount(() => {
         <div class="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
           <div>
             <slot name="topbar" :user="user">
-              <h1 class="text-3xl font-extrabold tracking-tight lg:text-[32px]">{{ title }}</h1>
-              <p v-if="subtitle" class="mt-1.5 text-sm text-secondary/70">{{ subtitle }}</p>
+              <h1 class="text-3xl font-extrabold tracking-tight text-white lg:text-[32px]">{{ title }}</h1>
+              <p v-if="subtitle" class="mt-1.5 text-sm font-medium text-slate-200">{{ subtitle }}</p>
             </slot>
           </div>
           <slot name="actions" :user="user" />
@@ -202,8 +217,8 @@ onBeforeUnmount(() => {
 
       <!-- Error -->
       <div v-else-if="errorMessage" class="mx-auto mt-24 max-w-[420px] text-center" role="alert">
-        <p class="text-secondary/70">{{ errorMessage }}</p>
-        <BaseButton class="mt-6" @click="loadUser">Try again</BaseButton>
+        <p class="text-slate-200">{{ errorMessage }}</p>
+        <BaseButton class="mt-6" @click="loadUser">{{ t('common.tryAgain') }}</BaseButton>
       </div>
 
       <!-- Loading wireframe shimmer -->
